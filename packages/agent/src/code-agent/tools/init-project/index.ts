@@ -276,7 +276,7 @@ ${prompt}
       .join("\n\n");
 
     // 用户取消由通用 tool message formatter 在末尾统一标注；这里仅保留
-    // 部分完成的事实，避免同一结果重复出现多段“用户已手动取消”。
+    // 部分完成的事实，避免同一结果重复出现取消提示。
     const lines: string[] = [
       wasCancelled
         ? "生成过程中断"

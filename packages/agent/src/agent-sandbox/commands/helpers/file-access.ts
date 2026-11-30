@@ -1,4 +1,5 @@
 import type { AgentSandboxFileEntry, AgentSandboxFiles } from "../../files";
+import { checkCommandAbort, createCommandCheckpoint, waitForCommandRead } from "./cancellation";
 
 export const BASH_TOOL_NAME = "bash";
 export const DEFAULT_BASH_ALLOWED_COMMANDS = [
@@ -25,13 +26,23 @@ export interface FileSystemCommandResult {
   exitCode: number;
 }
 
-export type FileSystem = AgentSandboxFiles & {
+export type FileSystem = Pick<AgentSandboxFiles, "read" | "readFiles" | "writeFiles" | "removeFiles"> & {
   findEntries(path?: string): Promise<AgentSandboxFileEntry[]>;
+  checkpoint(): Promise<void> | undefined;
 };
 
-export function createFileSystem(files: AgentSandboxFiles): FileSystem {
+export function createFileSystem(files: AgentSandboxFiles, signal?: AbortSignal): FileSystem {
+  const checkpoint = createCommandCheckpoint(signal);
+  const mutate = async (operation: () => Promise<void>) => {
+    const pause = checkpoint();
+    if (pause) await pause;
+    checkCommandAbort(signal);
+    // A submitted mutation must settle before the caller can start another turn.
+    await operation();
+    checkCommandAbort(signal);
+  };
   const findEntries = async (path = ""): Promise<AgentSandboxFileEntry[]> => {
-    const recursiveEntries = await files.list(path, { recursive: true });
+    const recursiveEntries = await waitForCommandRead(() => files.list(path, { recursive: true }), signal);
     const normalizedPath = path.replace(/^\/+|\/+$/g, "");
     const hasDescendant = recursiveEntries.some((entry) => {
       const relative = normalizedPath ? entry.path.slice(normalizedPath.length + 1) : entry.path;
@@ -45,7 +56,7 @@ export function createFileSystem(files: AgentSandboxFiles): FileSystem {
     }
     const entries: AgentSandboxFileEntry[] = [];
     const visit = async (directory = path): Promise<void> => {
-      const children = await files.list(directory);
+      const children = await waitForCommandRead(() => files.list(directory), signal);
       for (const entry of children) {
         entries.push(entry);
         if (entry.type === "directory") await visit(entry.path);
@@ -54,7 +65,14 @@ export function createFileSystem(files: AgentSandboxFiles): FileSystem {
     await visit(path);
     return entries.filter((entry) => entry.type !== "directory");
   };
-  return { ...files, findEntries };
+  return {
+    read: path => waitForCommandRead(() => files.read(path), signal),
+    readFiles: paths => waitForCommandRead(() => files.readFiles(paths), signal),
+    writeFiles: entries => mutate(() => files.writeFiles(entries)),
+    removeFiles: paths => mutate(() => files.removeFiles(paths)),
+    findEntries,
+    checkpoint,
+  };
 }
 
 export function formatCommandOutput(result: FileSystemCommandResult): string {
@@ -209,6 +227,8 @@ export async function execMv(args: string[], fileSystem: FileSystem): Promise<Fi
   // 解析 src（支持 glob）
   const resolvedSrcs: Array<{ path: string; relativePath?: string; rootBase?: string }> = [];
   for (const src of srcs) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     if (isGlobPattern(src)) {
       const matched = Array.from(fileMap.keys()).filter((p) => matchGlob(src, p));
       if (matched.length === 0) {
@@ -241,6 +261,8 @@ export async function execMv(args: string[], fileSystem: FileSystem): Promise<Fi
     .map((file) => [normalizePath(file.path), file]));
 
   for (const entry of resolvedSrcs) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     const src = entry.path;
     const file = sourceFiles.get(src)!;
     let destPath: string;
@@ -287,6 +309,8 @@ export async function execCp(args: string[], fileSystem: FileSystem): Promise<Fi
 
   const resolvedSrcs: Array<{ path: string; relativePath?: string; rootBase?: string }> = [];
   for (const src of srcs) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     if (isGlobPattern(src)) {
       const matched = Array.from(fileMap.keys()).filter((p) => matchGlob(src, p));
       if (matched.length === 0) {
@@ -318,6 +342,8 @@ export async function execCp(args: string[], fileSystem: FileSystem): Promise<Fi
     .map((file) => [normalizePath(file.path), file]));
 
   for (const entry of resolvedSrcs) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     const src = entry.path;
     const file = sourceFiles.get(src)!;
     let destPath: string;
@@ -360,6 +386,8 @@ export async function execRm(args: string[], fileSystem: FileSystem): Promise<Fi
   const toDelete: string[] = [];
 
   for (const p of paths) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     if (isGlobPattern(p)) {
       const matched = allPaths.filter((fp) => matchGlob(p, fp));
       if (matched.length === 0 && !force) {
@@ -442,6 +470,8 @@ export async function execRename(args: string[], fileSystem: FileSystem): Promis
   const renames: string[] = [];
 
   for (const file of matched) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     const src = normalizePath(file.path);
     const dst = normalizePath(src.split(oldStr).join(newStr));
     if (src === dst) continue;
@@ -678,6 +708,8 @@ export async function execLs(args: string[], fileSystem: FileSystem): Promise<Fi
   const errors: string[] = [];
 
   for (const target of requested) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     if (isGlobPattern(target)) {
       const matched = allPaths.filter((filePath) => matchGlob(target, filePath));
       if (matched.length === 0) {
@@ -785,6 +817,8 @@ export async function execSed(args: string[], fileSystem: FileSystem): Promise<F
   const entries = await fileSystem.findEntries();
   const matchedEntries: typeof entries = [];
   for (const pattern of globArgs) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     matchedEntries.push(...entries.filter((file) => matchGlob(pattern, normalizePath(file.path))));
   }
 
@@ -807,6 +841,8 @@ export async function execSed(args: string[], fileSystem: FileSystem): Promise<F
 
   const uniqueFiles = await fileSystem.readFiles(uniqueEntries.map((file) => file.path));
   for (const file of uniqueFiles) {
+    const pause = fileSystem.checkpoint();
+    if (pause) await pause;
     let newContent = file.content;
     for (const replacement of replacements) {
       newContent = newContent.replace(replacement.regex, replacement.newStr);

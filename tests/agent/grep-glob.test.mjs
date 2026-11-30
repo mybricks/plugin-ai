@@ -19,7 +19,7 @@ const bundle = await rollup({
     load(id) {
       if (id === '\0grep-test-entry') return [
         `export { createFileSystemGrepCommandProxy, createNativeGrepCommandProxy } from ${JSON.stringify(path.resolve('packages/agent/src/agent-sandbox/commands/grep.ts'))};`,
-        `export { createAgentSandboxCommandExecutor } from ${JSON.stringify(path.resolve('packages/agent/src/agent-sandbox/commands/index.ts'))};`,
+        `export { createAgentSandboxCommandExecutor, createMvCommandProxy } from ${JSON.stringify(path.resolve('packages/agent/src/agent-sandbox/commands/index.ts'))};`,
         `export { createGrepTool } from ${JSON.stringify(path.resolve('packages/agent/src/code-agent/tools/grep/index.ts'))};`,
       ].join('\n');
     },
@@ -30,7 +30,7 @@ const bundle = await rollup({
 });
 const { output } = await bundle.generate({ format: 'es' });
 await bundle.close();
-const { createFileSystemGrepCommandProxy, createNativeGrepCommandProxy, createAgentSandboxCommandExecutor, createGrepTool } = await import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString('base64')}`);
+const { createFileSystemGrepCommandProxy, createNativeGrepCommandProxy, createAgentSandboxCommandExecutor, createMvCommandProxy, createGrepTool } = await import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString('base64')}`);
 
 const paths = ['apps/settle-in/src/a.ts', 'apps/settle-in/src/nested/b.tsx', 'apps/settle-in/src/c.js'];
 const input = { pattern: 'TopFilter', glob: 'apps/settle-in/src/**/*.{ts,tsx}', outputMode: 'count', headLimit: 1, offset: 1 };
@@ -125,4 +125,69 @@ test('grep preserves empty results and pattern validation', async () => {
   assert.equal(result.metadata.totalCount, 0);
   assert.throws(() => grep.validate({ pattern: '' }), /pattern is required/);
   await assert.rejects(grep.execute({ pattern: '[' }), /Invalid regex pattern/);
+});
+
+test('grep abandons a pending read on abort and never starts the next batch', { timeout: 5000 }, async () => {
+  const controller = new AbortController();
+  const entries = Array.from({ length: 130 }, (_, index) => ({ path: `src/${index}.ts`, type: 'file' }));
+  let startRead, finishRead;
+  const started = new Promise(resolve => { startRead = resolve; });
+  const pendingRead = new Promise(resolve => { finishRead = resolve; });
+  const reads = [];
+  const files = {
+    list: async () => entries,
+    async readFiles(paths) {
+      reads.push(paths);
+      startRead();
+      return pendingRead;
+    },
+  };
+  const commands = createAgentSandboxCommandExecutor({
+    execute: async () => { assert.fail('grep must not reach the raw shell'); },
+  }, files);
+  const task = createGrepTool({ files, commands }).execute({ pattern: 'content' }, { signal: controller.signal });
+  await started;
+  assert.ok(reads[0].length < entries.length);
+  controller.abort();
+  await assert.rejects(task, { name: 'AbortError' });
+  finishRead(reads[0].map(path => ({ path, content: 'content' })));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads.length, 1);
+});
+
+test('mv waits for a submitted write and skips deletion after abort', { timeout: 5000 }, async () => {
+  const controller = new AbortController();
+  const source = { path: 'src/a.ts', content: 'content' };
+  const contents = new Map([[source.path, source.content]]);
+  let startWrite, finishWrite;
+  const started = new Promise(resolve => { startWrite = resolve; });
+  const pendingWrite = new Promise(resolve => { finishWrite = resolve; });
+  const files = {
+    list: async () => [{ path: source.path, type: 'file' }],
+    readFiles: async () => [source],
+    async writeFiles(entries) {
+      startWrite();
+      await pendingWrite;
+      for (const file of entries) contents.set(file.path, file.content);
+    },
+    async removeFiles(paths) {
+      for (const path of paths) contents.delete(path);
+    },
+  };
+  const commands = createAgentSandboxCommandExecutor({
+    proxies: [createMvCommandProxy(files)],
+    execute: async () => { assert.fail('mv must use the files proxy'); },
+  }, files);
+  let settled = false;
+  const task = commands.execute('mv src/a.ts src/b.ts', { signal: controller.signal })
+    .finally(() => { settled = true; });
+  const aborted = assert.rejects(task, { name: 'AbortError' });
+  await started;
+  controller.abort();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(settled, false);
+  finishWrite();
+  await aborted;
+  assert.equal(contents.get('src/a.ts'), 'content');
+  assert.equal(contents.get('src/b.ts'), 'content');
 });

@@ -4,10 +4,10 @@ import { getProxyCommand } from "./helpers/request";
 import { createFileSystem, execSed } from "./helpers/file-access";
 
 export function createSedCommandProxy(files: AgentSandboxFiles): AgentSandboxCommandProxy {
-  const fileSystem = createFileSystem(files);
   return {
     command: "sed",
-    async execute(request) {
+    async execute(request, _next, options) {
+      const fileSystem = createFileSystem(files, options?.signal);
       const result = await execSed(getProxyCommand(request)?.args ?? [], fileSystem);
       return { stdout: result.stdout, exitCode: result.exitCode };
     },

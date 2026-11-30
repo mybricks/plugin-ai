@@ -57,6 +57,7 @@ export class AgentSandboxCommandError extends Error {
 }
 
 export interface AgentSandboxCommandTransport {
+  /** On abort, stop the command and its child processes before settling. */
   execute(
     command: string,
     options?: AgentSandboxCommandExecutionOptions
@@ -79,7 +80,7 @@ export interface AgentSandboxCommandProxy {
 }
 
 export interface AgentSandboxCommands {
-  /** Host raw command executor. Proxies call this through `next()`. */
+  /** Host raw command executor. On abort, stop the command and its children before settling. */
   execute(
     command: CommandRequest,
     options?: AgentSandboxCommandExecutionOptions

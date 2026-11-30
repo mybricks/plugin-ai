@@ -103,7 +103,7 @@ export function createGrepTool(sandbox: AgentSandbox): Tool {
       case_insensitive?: boolean;
       head_limit?: number;
       offset?: number;
-    }): Promise<ToolResult> {
+    }, context): Promise<ToolResult> {
       const outputMode = params.output_mode ?? "files_with_matches";
       const headLimit = params.head_limit ?? DEFAULT_HEAD_LIMIT;
       const offset = params.offset ?? 0;
@@ -117,7 +117,7 @@ export function createGrepTool(sandbox: AgentSandbox): Tool {
           headLimit,
           offset,
         },
-      });
+      }, { signal: context?.signal });
 
       if (commandResult.exitCode !== 0) {
         throw new ToolValidationError(commandResult.stderr || commandResult.stdout || "grep command failed");

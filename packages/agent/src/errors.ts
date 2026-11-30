@@ -5,8 +5,8 @@
  * 调用者应该在 catch 中识别并静默处理此错误。
  */
 export class AbortError extends Error {
-  constructor() {
-    super('Aborted');
+  constructor(readonly detail?: string) {
+    super(detail ?? 'Aborted');
     this.name = 'AbortError';
   }
 }
@@ -16,4 +16,29 @@ export class AbortError extends Error {
  */
 export function isAbortError(error: unknown): error is AbortError {
   return error instanceof AbortError;
+}
+
+/** Stop waiting on abort. The underlying operation still receives its own signal. */
+export function waitForResultOrAbort<T>(
+  start: () => Promise<T>,
+  signal?: AbortSignal,
+  abortDetail?: string,
+): Promise<T> {
+  if (!signal) return start();
+  if (signal.aborted) return Promise.reject(new AbortError());
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new AbortError(abortDetail));
+    signal.addEventListener("abort", onAbort, { once: true });
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    try {
+      start().then(
+        result => { cleanup(); resolve(result); },
+        error => { cleanup(); reject(error); },
+      );
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
 }

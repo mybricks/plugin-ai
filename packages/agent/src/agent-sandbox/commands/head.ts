@@ -4,10 +4,10 @@ import { getProxyCommand } from "./helpers/request";
 import { createFileSystem, execHead } from "./helpers/file-access";
 
 export function createHeadCommandProxy(files: AgentSandboxFiles): AgentSandboxCommandProxy {
-  const fileSystem = createFileSystem(files);
   return {
     command: "head",
-    async execute(request) {
+    async execute(request, _next, options) {
+      const fileSystem = createFileSystem(files, options?.signal);
       const result = await execHead(getProxyCommand(request)?.args ?? [], fileSystem);
       return { stdout: result.stdout, exitCode: result.exitCode };
     },

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadAgentFixtures } from './helpers/load-agent.mjs';
 
-const { Agent } = await loadAgentFixtures();
+const { Agent, createBashTool } = await loadAgentFixtures();
 
 function deferred() {
   let resolve;
@@ -70,4 +70,60 @@ test('abort during retry preparation keeps the retry cancelled', async () => {
   await run;
   assert.equal(requests(), 1);
   assert.equal(agent.getTurns().at(-1).status, 'abort');
+});
+
+test('bash persists cancellation before the command exits and ignores its late output', { timeout: 5000 }, async () => {
+  const started = deferred();
+  const finish = deferred();
+  const persisted = [];
+  const progress = [];
+  let commandSignal;
+  let replayedMessages;
+  const bash = createBashTool({
+    async execute(_command, { signal, onStdout }) {
+      commandSignal = signal;
+      started.resolve();
+      await finish.promise;
+      onStdout('late output');
+      throw new Error('late command failure');
+    },
+  });
+  const agent = new Agent({
+    key: 'bash-cancellation',
+    tools: [bash],
+    summary: false, compact: { enabled: false }, handoff: false, mask: false,
+    history: {
+      load: async () => persisted,
+      loadCompact: async () => null,
+      append: async (_key, turn) => persisted.push(structuredClone(turn)),
+    },
+    request: async ({ messages, emits }) => {
+      if (!commandSignal) {
+        emits.onToolCalls([{ id: 'command', name: 'bash', args: { command: 'mv a b' } }]);
+        emits.onFinishReason('tool_calls');
+      } else {
+        replayedMessages = messages;
+        emits.write('next turn');
+      }
+      emits.complete();
+    },
+  });
+  agent.events.on('tool:progress', event => progress.push(event));
+
+  const turn = agent.requestAI({ message: 'move' });
+  await started.promise;
+  agent.abort();
+  await turn;
+  assert.equal(commandSignal.aborted, true);
+  assert.equal(persisted[0].status, 'abort');
+  const toolCall = persisted[0].iterations[0].toolCalls[0];
+  assert.equal(toolCall.status, 'error');
+  assert.equal(toolCall.error, 'Error: Cancelled by user. A cancellation signal was sent to the command runner.');
+
+  await agent.requestAI({ message: 'continue' });
+  assert.equal(replayedMessages.find(message => message.role === 'tool').content, toolCall.error);
+  finish.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(progress, []);
+  assert.equal(agent.getTurns()[0].iterations[0].toolCalls[0].error, toolCall.error);
 });

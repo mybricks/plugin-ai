@@ -2,6 +2,7 @@ import type { AgentSandboxFiles } from "../files";
 import type { AgentSandboxCommandProxy, AgentSandboxGrepInput, AgentSandboxGrepMatch, AgentSandboxGrepResult } from "./index";
 import { isStructuredCommandRequest, type CommandRequest } from "./helpers/request";
 import { createFileSystem } from "./helpers/file-access";
+import { checkCommandAbort } from "./helpers/cancellation";
 import { normalizeConfigDirName } from "../../code-agent/config-dir";
 
 function matchGlob(glob: string, path: string): boolean {
@@ -121,8 +122,11 @@ function isMissingRipgrep(result: { exitCode: number; stderr?: string }): boolea
 }
 
 /** Files-backed grep fallback. It is portable but recursively lists the tree. */
-export function createFileSystemGrepCommandProxy(files: AgentSandboxFiles): AgentSandboxCommandProxy {
-  const fileSystem = createFileSystem(files);
+export function createFileSystemGrepCommandProxy(
+  files: AgentSandboxFiles,
+  { readAllAtOnce = false }: { readAllAtOnce?: boolean } = {},
+): AgentSandboxCommandProxy {
+  const batchSize = readAllAtOnce ? Infinity : 64;
   return {
     command: "grep",
     async execute(request, next, options) {
@@ -139,19 +143,38 @@ export function createFileSystemGrepCommandProxy(files: AgentSandboxFiles): Agen
       }
       const outputMode = input.outputMode ?? "files_with_matches";
       const matchesList: AgentSandboxGrepMatch[] = [];
+      const fileSystem = createFileSystem(files, options?.signal);
       const entries = await fileSystem.findEntries();
-      const filteredEntries = input.glob
-        ? entries.filter((entry) => matchGlob(input.glob!, entry.path))
-        : entries;
-      const fileContents = await files.readFiles(filteredEntries.map((e) => e.path));
-      for (const file of fileContents) {
-        const lines = file.content.split("\n").flatMap((content, index) =>
-          regex.test(content) ? [{ lineNumber: index + 1, content }] : []
-        );
-        if (!lines.length) continue;
-        if (outputMode === "files_with_matches") matchesList.push({ path: file.path });
-        else if (outputMode === "content") matchesList.push({ path: file.path, lines });
-        else matchesList.push({ path: file.path, count: lines.length });
+      const paths: string[] = [];
+      for (const entry of entries) {
+        const pause = fileSystem.checkpoint();
+        if (pause) await pause;
+        if (!input.glob || matchGlob(input.glob, entry.path)) paths.push(entry.path);
+      }
+      for (let offset = 0; offset < paths.length; offset += batchSize) {
+        const fileContents = await fileSystem.readFiles(paths.slice(offset, offset + batchSize));
+        for (const file of fileContents) {
+          const pause = fileSystem.checkpoint();
+          if (pause) await pause;
+          const lines: Array<{ lineNumber: number; content: string }> = [];
+          let count = 0;
+          const contents = file.content.split("\n");
+          for (let index = 0; index < contents.length; index++) {
+            if (index > 0 && index % 256 === 0) {
+              const pause = fileSystem.checkpoint();
+              if (pause) await pause;
+            }
+            const content = contents[index];
+            if (!regex.test(content)) continue;
+            count++;
+            if (outputMode === "files_with_matches") break;
+            if (outputMode === "content") lines.push({ lineNumber: index + 1, content });
+          }
+          if (count === 0) continue;
+          if (outputMode === "files_with_matches") matchesList.push({ path: file.path });
+          else if (outputMode === "content") matchesList.push({ path: file.path, lines });
+          else matchesList.push({ path: file.path, count });
+        }
       }
       const offset = input.offset ?? 0;
       const headLimit = input.headLimit ?? 250;
@@ -206,7 +229,9 @@ export function createNativeGrepCommandProxy(configDirName?: string): AgentSandb
         `--regexp ${shellQuote(normalized.pattern)}`,
         ".",
       ].filter(Boolean).join(" ");
+      checkCommandAbort(options?.signal);
       const result = await next(command, options);
+      checkCommandAbort(options?.signal);
       if (isMissingRipgrep(result)) {
         // Do not use `grep -R`: it follows symlinks and can crawl dependency
         // trees forever. `find` visits normal files only and prunes the same
@@ -219,6 +244,7 @@ export function createNativeGrepCommandProxy(configDirName?: string): AgentSandb
           "{} +",
         ].filter(Boolean).join(" ");
         const grepResult = await next(grepCommand, options);
+        checkCommandAbort(options?.signal);
         // grep returns 1 for a valid query without matches.
         if (grepResult.exitCode !== 0 && grepResult.exitCode !== 1) return grepResult;
         return {

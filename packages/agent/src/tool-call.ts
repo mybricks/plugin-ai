@@ -15,6 +15,9 @@ import {
 } from "./hooks";
 import { TOOL_OUTPUT_MAX_TOKENS, roughTokenCountEstimation } from "./content-limits";
 import { toolCallRecordToMessage } from "./message-utils";
+import { isAbortError } from "./errors";
+
+const TOOL_CANCELLED_ERROR = "Error: Cancelled by user.";
 
 /** LLM 输出的单个工具调用。args 为 null 时由 argsRaw 提供未解析的原始串。 */
 type RawToolCall = { id: string; name: string; args: any; argsRaw?: string };
@@ -184,7 +187,10 @@ export async function executeToolCall(
   try {
     tool.validate?.(record.args, toolContext);
     executed = true;
-    const execute = () => tool.execute(record.args, toolContext);
+    const execute = () => {
+      signal.throwIfAborted();
+      return tool.execute(record.args, toolContext);
+    };
     const result = params.toolExecutor
       ? await params.toolExecutor(
           { tool, args: record.args, context: toolContext },
@@ -197,7 +203,7 @@ export async function executeToolCall(
     if (signal.aborted) {
       record.status = "error";
       record.errorType = "normal";
-      record.error = "Error: 用户已手动取消";
+      record.error = TOOL_CANCELLED_ERROR;
     } else {
       record.status = "success";
     }
@@ -205,7 +211,13 @@ export async function executeToolCall(
     record.status = "error";
     // ToolValidationError 或 validate 抛出的错误视为 invalid_args
     record.errorType = (e as any)?.name === "ToolValidationError" ? "invalid_args" : "normal";
-    record.error = signal.aborted ? "Error: 用户已手动取消" : String((e as any)?.message ?? e);
+    if (signal.aborted) {
+      record.error = isAbortError(e) && e.detail
+        ? `${TOOL_CANCELLED_ERROR} ${e.detail}`
+        : TOOL_CANCELLED_ERROR;
+    } else {
+      record.error = String((e as any)?.message ?? e);
+    }
   }
 
   record.execEndTime = Date.now();
@@ -263,7 +275,7 @@ function finalize(
             ...(record.result.attachments?.length ? { attachments: record.result.attachments } : {}),
           };
       includePartialOutput = false;
-      record.error = `Error: Tool output exceeds the ${maxOutputTokens} token limit (estimated ~${outputTokens} tokens). Return less data or narrow your query.${cancelled ? "\n\nError: 用户已手动取消" : ""}`;
+      record.error = `Error: Tool output exceeds the ${maxOutputTokens} token limit (estimated ~${outputTokens} tokens). Return less data or narrow your query.${cancelled ? `\n\n${TOOL_CANCELLED_ERROR}` : ""}`;
     }
   }
 

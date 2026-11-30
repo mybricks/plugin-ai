@@ -7,6 +7,7 @@ import {
   type BashToolOptions,
 } from "../../../agent-sandbox/commands/helpers/file-access";
 import { checkBashPermission } from "../../../mode-manager";
+import { waitForResultOrAbort } from "../../../errors";
 
 export const BASH_TOOL_NAME = "bash";
 export { DEFAULT_BASH_ALLOWED_COMMANDS };
@@ -85,6 +86,7 @@ export function createBashTool(commands: AgentSandboxCommands, options: BashTool
       let stderr = "";
       let progressBytes = 0;
       const emitOutput = (stream: "stdout" | "stderr", chunk: string) => {
+        if (context?.signal.aborted) return;
         progressBytes += chunk.length;
         if (stream === "stdout") stdout += chunk;
         else stderr += chunk;
@@ -97,12 +99,17 @@ export function createBashTool(commands: AgentSandboxCommands, options: BashTool
           totalBytes: progressBytes,
         });
       };
-      const result = await commands.execute(params.command, {
+      const signal = context?.signal;
+      const runCommand = () => commands.execute(params.command, {
         timeoutMs: params.timeout_ms,
-        signal: context?.signal,
+        signal,
         onStdout: (chunk) => emitOutput("stdout", chunk),
         onStderr: (chunk) => emitOutput("stderr", chunk),
       });
+      // Direct callers may pass a signal that the command runner already sees as aborted.
+      const result = signal?.aborted
+        ? await runCommand()
+        : await waitForResultOrAbort(runCommand, signal, "A cancellation signal was sent to the command runner.");
       return {
         output: formatCommandOutput(result),
         metadata: {

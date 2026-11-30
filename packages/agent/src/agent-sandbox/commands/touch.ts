@@ -4,10 +4,10 @@ import { getProxyCommand } from "./helpers/request";
 import { createFileSystem, execTouch } from "./helpers/file-access";
 
 export function createTouchCommandProxy(files: AgentSandboxFiles): AgentSandboxCommandProxy {
-  const fileSystem = createFileSystem(files);
   return {
     command: "touch",
-    async execute(request) {
+    async execute(request, _next, options) {
+      const fileSystem = createFileSystem(files, options?.signal);
       const result = await execTouch(getProxyCommand(request)?.args ?? [], fileSystem);
       return { stdout: result.stdout, exitCode: result.exitCode };
     },

@@ -113,7 +113,8 @@ export function createAgentSandboxFromV1(
   // no native command transport, so every supported command is files-backed.
   const fileSystemProxies: AgentSandboxCommandProxy[] = [
     createFileSystemFindCommandProxy(files),
-    createFileSystemGrepCommandProxy(files),
+    // V1 reads fetch the whole snapshot. One read avoids reloading it for each batch.
+    createFileSystemGrepCommandProxy(files, { readAllAtOnce: true }),
     createFileSystemGlobCommandProxy(files),
     ...(allowedCommands.has("mv") ? [createMvCommandProxy(files)] : []),
     ...(allowedCommands.has("cp") ? [createCpCommandProxy(files)] : []),
