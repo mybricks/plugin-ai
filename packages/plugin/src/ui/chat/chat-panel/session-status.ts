@@ -33,7 +33,7 @@ export const WEBSOCKET_AGENT_SESSION_STAGE = {
  * 团队成员 → 展示名。
  */
 export function getTeamMemberLabel(member: string): string {
-  if (member.startsWith("frontend")) return "前端";
+  if (member.startsWith("frontend") || member.startsWith("wangfa_coding")) return "前端";
   if (member.startsWith("wangfa")) return "后端";
   return "工程师";
 }
