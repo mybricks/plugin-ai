@@ -24,6 +24,7 @@ export type ChildAgentExecutionResult = ChildAgentRequestResult & {
 export async function startChildAgent(options: ChildAgentExecutionOptions): Promise<{
   completion: Promise<ChildAgentExecutionResult>;
 }> {
+  options.signal?.throwIfAborted();
   const record = options.record ?? createChildAgentRecord({
     agentKey: createAgentKey(), turnId: randomUUID(),
     parentAgentKey: options.parentAgent.key,
@@ -52,19 +53,28 @@ export async function startChildAgent(options: ChildAgentExecutionOptions): Prom
   });
 
   const dispose = bridge.subscribe(options.subscription);
-  const unbind = bindAbortSignal(options.signal, () => subAgent.abort());
+  const abortChild = () => subAgent.abort();
+  options.signal?.addEventListener("abort", abortChild, { once: true });
   const completion = (async () => {
     try {
-      const result = await bridge.runRequest(options.message);
-      bridge.applyTurn(result.lastTurn, result.status, result.error);
+      // Session creation can yield before the child has a request to abort.
+      const result: ChildAgentRequestResult = options.signal?.aborted
+        ? { status: "abort", wasCancelled: true }
+        : await bridge.runRequest(options.message);
       bridge.finish(result.lastTurn, result.status, result.error);
+      if (result.wasCancelled && !result.lastTurn) {
+        await session.history?.update(record.agentKey, record.id, {
+          status: record.status,
+          endTime: record.endTime,
+        });
+      }
       return {
         ...result,
         metadata: bridge.metadata(),
         summarizeToolCalls: bridge.summarizeToolCalls,
       };
     } finally {
-      unbind();
+      options.signal?.removeEventListener("abort", abortChild);
       dispose();
       // 事件写入依赖订阅方的 finally 收口，实例引用要等到这里才释放。
       options.parentAgent.releaseChildAgent(record.id);
@@ -77,25 +87,4 @@ export async function startChildAgent(options: ChildAgentExecutionOptions): Prom
 export async function runChildAgent(options: ChildAgentExecutionOptions): Promise<ChildAgentExecutionResult> {
   const { completion } = await startChildAgent(options);
   return completion;
-}
-
-/**
- * 把一个 AbortSignal 桥接到 fork 出来的子 Agent 上。
- *
- * 取消是调用方的策略，不是 bridge 的固有行为：
- *   - 同步子 Agent 阻塞父 turn，父 turn 取消时应当中止子 Agent，由调用方绑定；
- *   - 后台子 Agent 独立于父 turn 生命周期，不绑定任何信号。
- *
- * 已取消的信号会在绑定时立即触发一次。
- *
- * @returns 解绑函数，必须在子 Agent 结束时调用，避免监听器泄漏
- */
-function bindAbortSignal(signal: AbortSignal | undefined, onAbort: () => void): () => void {
-  if (!signal) return () => {};
-  if (signal.aborted) {
-    onAbort();
-    return () => {};
-  }
-  signal.addEventListener("abort", onAbort, { once: true });
-  return () => signal.removeEventListener("abort", onAbort);
 }

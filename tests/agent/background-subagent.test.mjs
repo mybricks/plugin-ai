@@ -236,6 +236,41 @@ test('cancelling the parent cancels a running sync child and emits its abort eve
   assert.ok(events.some(event => event.event === 'turn:abort' && event.async === false));
 });
 
+test('cancelling during sync child reservation skips the child request and persists its abort', { timeout: 5000 }, async () => {
+  const { history, rows } = storage('iter');
+  const reserving = deferred();
+  const resume = deferred();
+  const append = history.append;
+  history.append = async (key, turn) => {
+    if (turn.parentTurnId) {
+      reserving.resolve();
+      await resume.promise;
+    }
+    await append(key, turn);
+  };
+  let childRequests = 0;
+  const parent = parentAgent(history, async ({ tools, emits }) => {
+    if (tools.some(tool => tool.name === 'call-sub-agent')) {
+      return call(emits, 'call-sub-agent', { ...args, async: false });
+    }
+    childRequests++;
+    emits.complete();
+  });
+  const events = [];
+  observeChildEvents(parent, events);
+  const task = parent.requestAI({ message: 'start' });
+  await reserving.promise;
+  parent.abort();
+  resume.resolve();
+  await task;
+  assert.equal(parent.getTurns()[0].status, 'abort');
+  assert.equal(childRequests, 0);
+  assert.deepEqual(events.map(event => event.event), ['turn:abort']);
+  const child = rows.get('parent').find(turn => turn.parentTurnId);
+  assert.equal(child.status, 'abort');
+  assert.ok(child.endTime);
+});
+
 test('legacy snapshots remain readable and flat child records are collected', () => {
   const child = { id: 'child', agentKey: 'a', parentTurnId: 'parent', callId: 'call', startTime: 1, iterations: [] };
   const tool = { result: { metadata: { iterations: [{ iterId: 'legacy' }] } } };

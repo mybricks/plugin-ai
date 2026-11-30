@@ -332,10 +332,6 @@ export function createChildAgentBridge(
     const unsubscribeTurnAbort = subAgent.events.on("turn:abort", markTerminal);
     const unsubscribeTurnError = subAgent.events.on("turn:error", markTerminal);
 
-    // 取消信号绑定由调用方决定（bindAbortSignal → subAgent.abort()），
-    // subscribe 只负责进度订阅。
-
-
     emitProgress();
 
     let disposed = false;
