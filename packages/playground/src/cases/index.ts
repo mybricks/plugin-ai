@@ -68,6 +68,7 @@ import {
   maxStepsCase,
 } from "./edge-cases";
 import { interruptedTurnRetryCase } from "./interrupted-retry";
+import { abortGrepCase, abortMoveCase, abortSyncChildStartupCase } from "./tool-cancellation";
 import {
   compactTriggerCase,
   compactWithToolsCase,
@@ -203,6 +204,9 @@ export const ALL_CASES: TestCase[] = [
   initProjectSlowAbortCase,
   suggestionsDisplayCase,
   abortThenNextTurnAwarenessCase,
+  abortGrepCase,
+  abortMoveCase,
+  abortSyncChildStartupCase,
   interruptedTurnRetryCase,
   customToolRendererErrorBoundaryCase,
   askQuestionsCase,

@@ -12,6 +12,7 @@ export class MockHistory implements History {
   private loadDelayMs: number;
   private loadError: boolean;
   private pageDelayMs: number;
+  private childAppendDelayMs: number;
   loadTurns?: History["loadTurns"];
 
   constructor(
@@ -23,6 +24,7 @@ export class MockHistory implements History {
       pageDelayMs?: number;
       supportsPagination?: boolean;
       persistMode?: HistoryPersistMode;
+      childAppendDelayMs?: number;
     }
   ) {
     this.persistMode = opts?.persistMode ?? "turn";
@@ -31,6 +33,7 @@ export class MockHistory implements History {
     this.loadDelayMs = opts?.loadDelayMs ?? 0;
     this.loadError = opts?.loadError ?? false;
     this.pageDelayMs = opts?.pageDelayMs ?? 0;
+    this.childAppendDelayMs = opts?.childAppendDelayMs ?? 0;
     if (opts?.supportsPagination !== false) {
       this.loadTurns = this.loadTurnsImpl.bind(this);
     }
@@ -75,6 +78,9 @@ export class MockHistory implements History {
   }
 
   async append(_key: string, record: TurnRecord): Promise<void> {
+    if (this.childAppendDelayMs > 0 && "parentTurnId" in record) {
+      await new Promise(resolve => setTimeout(resolve, this.childAppendDelayMs));
+    }
     this.turns.push(record);
   }
 

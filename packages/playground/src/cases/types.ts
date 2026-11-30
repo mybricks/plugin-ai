@@ -137,6 +137,7 @@ export interface TestCase {
     pageDelayMs?: number;
     supportsPagination?: boolean;
     persistMode?: HistoryPersistMode;
+    childAppendDelayMs?: number;
   };
   /**
    * 是否将模式 / 模型选择器渲染在输入框上方。

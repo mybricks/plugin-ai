@@ -361,13 +361,24 @@ function AssertionPanel({
   agent: any;
   memFS: MemFS | null;
 }) {
+  const [turnRevision, setTurnRevision] = useState(0);
+  useEffect(() => {
+    if (!activeCase?.assertions?.length || !agent) return;
+    const refresh = () => setTurnRevision(revision => revision + 1);
+    const unsubscribe = [
+      agent.events.on("turn:complete", refresh),
+      agent.events.on("turn:abort", refresh),
+      agent.events.on("turn:error", refresh),
+    ];
+    return () => unsubscribe.forEach(dispose => dispose());
+  }, [activeCase, agent]);
   const results = useMemo(() => {
     if (!activeCase?.assertions?.length) return [];
     return activeCase.assertions.map((assertion) => ({
       name: assertion.name,
       result: assertion.run({ snapshots, agent, memFS }),
     }));
-  }, [activeCase, snapshots, agent, memFS]);
+  }, [activeCase, snapshots, agent, memFS, turnRevision]);
 
   if (results.length === 0) return null;
 
