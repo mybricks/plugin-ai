@@ -100,7 +100,7 @@ export function cliPdeAgentOptionBuilder<T extends CliPdeAgentOptionBuilderOptio
       createCanvasInfoPlugin(),
       ...(projectRunnerImplementation ? [createEnvGuidePlugin({ projectRunnerImplementation })] : []),
       createTaskFirstPlugin(),
-      createImpactDocumentPlugin({ configDirName: resolvedConfigDirName }),
+      // createImpactDocumentPlugin({ configDirName: resolvedConfigDirName }),
       ...(plugins ?? []),
     ],
     tools: tools ?? [],
