@@ -7,7 +7,7 @@ import { createDeleteTool } from "../../agent/src/code-agent/tools/delete";
 import { createGrepTool } from "../../agent/src/code-agent/tools/grep";
 // import { createGlobTool } from "../../agent/src/code-agent/tools/glob";
 import { createBashTool } from "../../agent/src/code-agent/tools/bash";
-// import { createCheckStatusTool } from "../../plugin/src/sandbox/tools/check-status";
+import { createCheckStatusTool } from "../../plugin/src/sandbox/tools/check-status";
 import type { AgentSandbox, AgentSandboxCommands } from "../../agent/src/agent-sandbox";
 import type { Tool } from "../../agent/src/types";
 
@@ -40,7 +40,7 @@ export const toolDefinitions = {
   grep_search: definition(createGrepTool(sandbox)),
   // glob_search: definition(createGlobTool(sandbox)),
   bash: definition(createBashTool(commands)),
-  // "check-status": definition(createCheckStatusTool({ current: undefined })),
+  "check-status": definition(createCheckStatusTool({ current: undefined })),
 };
 
 export const { read_file, write_file, edit_file, multi_edit, 
@@ -48,7 +48,7 @@ export const { read_file, write_file, edit_file, multi_edit,
   delete_file, grep_search, 
   // glob_search, 
   bash, 
-  // "check-status": check_status 
+  "check-status": check_status 
 } = toolDefinitions;
 export const tools = Object.values(toolDefinitions);
 export default toolDefinitions;
