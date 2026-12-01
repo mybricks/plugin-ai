@@ -16,7 +16,7 @@ import {
   type UseSessionStateOptions,
 } from "./use-session-state";
 import type { SenderActionSlashCommand, SenderPromptTemplateSlashCommand, SenderSlashCommand } from "../../components/sender/slash-command";
-import { jsonStringifySafe } from "../../../utils/json";
+import { exportRxAI } from "../../../utils/export-rxai";
 import { lang } from "../../../i18n";
 import { ChatModeIcon, getChatModePresentation } from "../../components/chat-mode";
 import { Skill } from "../../components/icons";
@@ -236,17 +236,7 @@ function useAgentSession({ agent, disabled = false, onTurnStart, onTurnEnd, reso
   const exportHistory = useCallback(async () => {
     if (!agent) return;
     try {
-      let turns;
-      if (isHttpAgent(agent)) turns = await agent.getTurnsForExport();
-      else turns = await context.pluginParams.history.load(agent.key);
-      const content = {
-        agentKey: agent.key,
-        exportedAt: new Date().toISOString(),
-        turns,
-        compactRecord: agent.getCompactRecord?.() ?? null,
-      };
-      const name = `rxai-${Date.now()}.json`;
-      await context.pluginParams.onDownload({ name, content: jsonStringifySafe(content) });
+      await exportRxAI(agent, context.pluginParams.history, context.pluginParams.onDownload);
     } catch (error) {
       console.error("[plugin-ai] export history failed", error);
     }

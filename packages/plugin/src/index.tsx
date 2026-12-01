@@ -23,6 +23,7 @@ import { ChatPanelList } from "./ui/chat/chat-panel-list";
 import { ComChatFocusView } from "./ui/chat/chat-focus-view";
 import { ensureAIPanelOpen, ensureFocusComId } from "./utils/ensure-ai-panel-open";
 import { createDomChip } from "./utils/dom-info";
+import { exportRxAI } from "./utils/export-rxai";
 import type { MentionProvider } from "./ui/components/types";
 import type { AttachProcessor } from "./content-limits";
 
@@ -395,6 +396,22 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     input.oncancel = () => resolve(false);
     input.click();
   });
+
+  (window as any).__exportRxAIJson__ = async (): Promise<boolean> => {
+    const agent = context.agentMap.get(context.getAgentKey());
+    if (!agent) {
+      alert("当前没有聚焦的 Agent，请先打开一个对话后再导出。");
+      return false;
+    }
+    try {
+      await exportRxAI(agent, context.pluginParams.history, context.pluginParams.onDownload);
+      return true;
+    } catch (error) {
+      console.error("[plugin-ai] export history failed", error);
+      alert(`导出失败: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  };
 
   // ── window._sandbox_：sandbox 与 Plugin 的统一交互 API ─────────────────────
 
