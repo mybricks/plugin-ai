@@ -23,3 +23,6 @@ pnpm-lock.yaml
 
 .todos/
 packages/showcase/ui-files/
+
+# 本地问题复现记录
+packages/showcase/rxai-files/

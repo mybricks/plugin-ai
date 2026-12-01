@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 export type WorkspaceTools = {
   source: 'indexeddb' | 'file'
@@ -9,6 +9,7 @@ export type WorkspaceTools = {
   importProject: () => void
   importRxAI: () => void
   importReplay: () => void
+  importLocalReplay: (name: string) => void
   clear: () => void
 }
 
@@ -30,6 +31,22 @@ export function createWorkspaceToolsStore(): WorkspaceToolsStore {
 
 function WorkspaceToolsPanel({ store }: { store: WorkspaceToolsStore }) {
   const tools = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const [recordings, setRecordings] = useState<Array<{ name: string }>>([])
+  const [selected, setSelected] = useState('')
+  const [listError, setListError] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/__showcase/rxai', { signal: controller.signal })
+      .then((response) => { if (!response.ok) throw new Error('读取本地记录失败'); return response.json() })
+      .then((items: Array<{ name: string }>) => {
+        setRecordings(items)
+        setSelected((current) => items.some((item) => item.name === current) ? current : (items[0]?.name ?? ''))
+        setListError('')
+      })
+      .catch((error) => { if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : '读取本地记录失败') })
+    return () => controller.abort()
+  }, [refreshKey])
   if (!tools) return null
 
   return (
@@ -51,7 +68,15 @@ function WorkspaceToolsPanel({ store }: { store: WorkspaceToolsStore }) {
       </section>
       <section>
         <h3>问题排查</h3>
-        <button type="button" disabled={tools.replayRunning} onClick={tools.importReplay}>复现 .rxai</button>
+        <label htmlFor="showcase-replay-file">本地复现记录（rxai-files）</label>
+        <select id="showcase-replay-file" value={selected} disabled={tools.replayRunning || !recordings.length} onChange={(event) => setSelected(event.target.value)}>
+          {recordings.length === 0 && <option value="">暂无本地记录</option>}
+          {recordings.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+        </select>
+        {listError && <span className="workspace-tools-error">{listError}</span>}
+        <button type="button" disabled={tools.replayRunning || !selected} onClick={() => tools.importLocalReplay(selected)}>导入选中记录</button>
+        <button type="button" disabled={tools.replayRunning} onClick={() => setRefreshKey((key) => key + 1)}>刷新本地记录</button>
+        <button type="button" disabled={tools.replayRunning} onClick={tools.importReplay}>选择其他 .rxai 文件</button>
       </section>
     </div>
   )

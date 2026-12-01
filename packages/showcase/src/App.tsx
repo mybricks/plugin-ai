@@ -485,6 +485,7 @@ export default function App() {
     replayMessage,
     replayResult,
     importReplay,
+    importLocalReplay,
     advanceReplay,
   } = useRxaiReplay()
   const [Designer, setDesigner] = useState<DesignerComponent | null>(null)
@@ -700,6 +701,7 @@ export default function App() {
       importProject: () => importInputRef.current?.click(),
       importRxAI: () => void importRxAI(),
       importReplay: () => replayInputRef.current?.click(),
+      importLocalReplay: (name) => void importLocalReplay(name),
       clear: () => void clear(),
     })
   })

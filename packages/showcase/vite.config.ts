@@ -145,6 +145,40 @@ function uiFileStorage(port: number): Plugin {
   };
 }
 
+// Local rxai recordings are read-only and never leave the showcase dev server.
+function rxaiFileStorage(port: number): Plugin {
+  const root = path.join(showcaseRoot, "rxai-files");
+  return {
+    name: "showcase-rxai-file-storage",
+    configureServer(server) {
+      server.middlewares.use("/__showcase/rxai", (req, res) => {
+        const respond = (status: number, body: unknown) => {
+          res.statusCode = status;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify(body));
+        };
+        void (async () => {
+          const origin = req.headers.origin;
+          if (origin && ![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(origin)) return respond(403, { error: "Forbidden" });
+          if (req.method !== "GET") return respond(405, { error: "Method not allowed" });
+          const name = new URL(req.url || "/", "http://localhost").searchParams.get("name");
+          const entries = await fs.promises.readdir(root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; });
+          const files = entries.filter((entry) => entry.isFile() && /\.(rxai|json)$/i.test(entry.name));
+          if (name === null) {
+            const result = await Promise.all(files.map(async (entry) => ({ name: entry.name, updatedAt: (await fs.promises.stat(path.join(root, entry.name))).mtimeMs })));
+            return respond(200, result.sort((a, b) => b.updatedAt - a.updatedAt));
+          }
+          if (!files.some((entry) => entry.name === name)) return respond(404, { error: "Not found" });
+          const content = await fs.promises.readFile(path.join(root, name), "utf8");
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(content);
+        })().catch((error) => { console.error("[showcase rxai files]", error); if (!res.headersSent) respond(500, { error: "File operation failed" }); });
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   // 不使用 VITE_ 前缀加载 Cookie，避免它进入客户端 bundle。
   const env = { ...loadEnv(mode, showcaseRoot, ""), ...process.env };
@@ -171,7 +205,7 @@ export default defineConfig(({ mode }) => {
     },
   };
   return {
-    plugins: [showcaseMcp, uiFileStorage(port), markdownAsText(), lessAsCssModules(), react()],
+    plugins: [showcaseMcp, uiFileStorage(port), rxaiFileStorage(port), markdownAsText(), lessAsCssModules(), react()],
     resolve: {
     alias: [
       { find: /^react$/, replacement: bridge("react") },

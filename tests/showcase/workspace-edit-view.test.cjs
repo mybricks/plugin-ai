@@ -20,14 +20,14 @@ test('editView registers its appender and renders tools without a context provid
   let notifications = 0;
   const unsubscribe = store.subscribe(() => notifications++);
   const noop = () => {};
-  store.update({ source: 'indexeddb', isImporting: false, isClearing: false, replayRunning: false, transferToFile: noop, importProject: noop, importRxAI: noop, importReplay: noop, clear: noop });
+  store.update({ source: 'indexeddb', isImporting: false, isClearing: false, replayRunning: false, transferToFile: noop, importProject: noop, importRxAI: noop, importReplay: noop, importLocalReplay: noop, clear: noop });
   const view = createWorkspaceEditView(store);
   const category = {};
   view.items({}, category);
   assert.equal(category.items[0].items[0].type, 'showcaseWorkspaceTools');
   const markup = renderToStaticMarkup(view.editorAppender({ type: 'showcaseWorkspaceTools' }));
   assert.match(markup, /导入 .rxai 对话/);
-  assert.match(markup, /复现 .rxai/);
+  assert.match(markup, /本地复现记录/);
   assert.equal(view.editorAppender({ type: 'other' }), undefined);
   assert.equal(notifications, 1);
   unsubscribe();

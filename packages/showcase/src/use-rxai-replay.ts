@@ -12,16 +12,27 @@ export function useRxaiReplay() {
   const [replayMessage, setReplayMessage] = useState("");
   const [replayResult, setReplayResult] = useState<{ live: string; recorded: string } | null>(null);
 
+  const loadReplay = async (name: string, text: string) => {
+    const record = parseReplay(text);
+    await assertEmptyWorkspace();
+    setReplay(record); setReplayCursor(0); setReplayTarget("each"); setReplayResult(null); setReplayFailed(false);
+    setReplayMessage(`已载入 ${name}，包含 ${record.checks.length} 次检查。`);
+  };
+
   const importReplay = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
+    try { await loadReplay(file.name, await file.text()); }
+    catch (error) { window.alert(error instanceof Error ? error.message : "导入复现记录失败"); }
+  };
+
+  const importLocalReplay = async (name: string) => {
     try {
-      const record = parseReplay(await file.text());
-      await assertEmptyWorkspace();
-      setReplay(record); setReplayCursor(0); setReplayTarget("each"); setReplayResult(null); setReplayFailed(false);
-      setReplayMessage(`已载入 ${file.name}，包含 ${record.checks.length} 次检查。`);
+      const response = await fetch(`/__showcase/rxai?${new URLSearchParams({ name })}`);
+      if (!response.ok) throw new Error(`读取本地复现记录失败 (${response.status})`);
+      await loadReplay(name, await response.text());
     } catch (error) { window.alert(error instanceof Error ? error.message : "导入复现记录失败"); }
   };
 
@@ -54,6 +65,6 @@ export function useRxaiReplay() {
 
   return {
     replayInputRef, replay, replayCursor, replayTarget, setReplayTarget,
-    replayRunning, replayFailed, replayMessage, replayResult, importReplay, advanceReplay,
+    replayRunning, replayFailed, replayMessage, replayResult, importReplay, importLocalReplay, advanceReplay,
   };
 }
