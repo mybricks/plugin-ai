@@ -86,8 +86,8 @@ export interface PluginAIController {
   enable(): void;
   /** 动态设置禁用状态 */
   setDisabled(value: boolean): void;
-  /** 向指定 comId 的 Agent 发送消息，复用 sandbox helpers.sendToAgent 的队列/聚焦逻辑。 */
-  requestAI(comId: string, params: SendToAgentParams): void;
+  /** 向指定 comId 的 Agent 发送消息；openPanel 默认为 true。 */
+  requestAI(comId: string, params: SendToAgentParams, options?: { openPanel?: boolean }): void;
   /**
    * ⚠️ 试验性 API：设置当前聚焦 Agent 的运行配置。
    * 直接更新当前 CodeAgent 实例。建议在 Agent 空闲时调用；执行中更新会在后续 LLM step 生效。
@@ -464,8 +464,8 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
       setDisabled(value: boolean) {
         context.setDisabled(value);
       },
-      requestAI(comId: string, params: SendToAgentParams) {
-        window._sandbox_?.helpers.sendToAgent(comId, params);
+      requestAI(comId: string, params: SendToAgentParams, options?: { openPanel?: boolean }) {
+        window._sandbox_?.helpers.sendToAgent(comId, params, options);
       },
       setAgentRuntime(config: AgentRuntimeConfig) {
         agentRuntimeController.setAgentRuntime(config);
