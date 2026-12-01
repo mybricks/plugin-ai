@@ -79,12 +79,9 @@ export async function replayStep(step: Step): Promise<{ live?: string; recorded?
   }
   if (call.name === 'bash') {
     const command = String(call.args?.command ?? '').trim();
-    if (/^(ls|cat|head|tail|grep|find|pwd|wc)\b/.test(command) && !/[;&|`$<>\n]/.test(command)) return {};
-    // Never send arbitrary shell from an imported log to the host.
-    if (!/^(mv|cp|rm|rename|touch)\s+[\w./\-]+(?:\s+[\w./\-]+)+\s*$/.test(command)) throw new Error(`不支持自动复现命令：${command}`);
     const tool = tools.find((item: any) => item.name === 'bash');
     if (!tool) throw new Error('当前工作区没有提供 bash 工具。');
-    // Use the same runtime and command proxies as CodeAgent, not the host's raw transport.
+    // Replay through CodeAgent's own sandbox and command policy, including reads.
     const result = await tool.execute(call.args ?? {});
     if (result?.isError || result?.metadata?.exitCode !== 0) throw new Error(`命令失败：${command}\n${result?.output ?? '没有返回执行结果'}`);
     return {};
