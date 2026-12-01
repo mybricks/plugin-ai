@@ -42,18 +42,35 @@ import { getPluginLocale, lang } from "../../../i18n";
 /** 将通用网络失败映射为用户友好的提示；其余错误保留原始 message。 */
 function toUserFriendlyError(msg?: string, errorCode?: TurnErrorCode): string {
   const rawCode = errorCode ?? msg;
+  console.log("toUserFriendlyError", { msg, errorCode, rawCode });
   const code = rawCode === "TURN_INCOMPLETE" || rawCode === "TURN_INTERRUPTED"
     ? "TURN_INCOMPLETE"
     : rawCode === "TURN_LOOP_DETECTED" || rawCode === "MODEL_AUTO_INTERRUPTED"
       ? "TURN_LOOP_DETECTED"
       : rawCode === "CONTEXT_COMPACTION_FAILED"
+        || rawCode === "REASONING_EFFORT_UNSUPPORTED"
+        || rawCode === "REASONING_CONFIG_INVALID"
+        || rawCode === "AGENT_LOOKUP_FAILED"
+        || rawCode === "TEAM_REQUIRES_STREAM"
+        || rawCode === "CHAT_TIMEOUT"
+        || rawCode === "TEAM_START_FAILED"
+        || rawCode === "INBOX_FULL"
+        || rawCode === "SESSION_FILES_DISABLED"
         ? rawCode
         : undefined;
   if (code === "TURN_INCOMPLETE") return lang.chat.turnInterrupted();
   if (code === "TURN_LOOP_DETECTED") return lang.chat.modelAutoInterrupted();
   if (code === "CONTEXT_COMPACTION_FAILED") return lang.chat.contextCompactionFailed();
+  if (code === "REASONING_EFFORT_UNSUPPORTED") return lang.chat.reasoningEffortUnsupported();
+  if (code === "REASONING_CONFIG_INVALID") return lang.chat.reasoningConfigInvalid();
+  if (code === "AGENT_LOOKUP_FAILED") return lang.chat.agentLookupFailed();
+  if (code === "TEAM_START_FAILED") return lang.chat.teamStartFailed();
+  if (code === "INBOX_FULL") return lang.chat.inboxFull();
+  if (code === "SESSION_FILES_DISABLED") return lang.chat.sessionFilesDisabled();
+  if (code === "CHAT_TIMEOUT") return lang.chat.chatTimeout();
   if (errorCode === "NETWORK_ERROR") return lang.chat.networkInterrupted();
   if (errorCode === "MODEL_ERROR") return lang.chat.serviceFailed();
+  if (code === "TEAM_REQUIRES_STREAM") return undefined as unknown as string; // 不展示错误
   if (!msg) return lang.chat.serviceFailed();
   if (msg === 'Failed to fetch' || msg === 'Load failed') {
     return lang.chat.connectionFailed();
@@ -486,7 +503,7 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
             )}
 
             {/* 错误 */}
-            {record.status === "error" && (record.error || record.errorCode) && (
+            {record.status === "error" && (record.error || record.errorCode) && toUserFriendlyError(record.error, record.errorCode) && (
               <div className={css["ai-chat-error-code-block"]}>
                 <div className={css["ai-chat-error-content"]}>{toUserFriendlyError(record.error, record.errorCode)}</div>
                 {onRetry && (

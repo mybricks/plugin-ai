@@ -231,7 +231,15 @@ export type TurnErrorCode =
   | "NETWORK_ERROR"
   | "MODEL_ERROR"
   | "SESSION_CONFLICT"
-  | "SERVER_ERROR";
+  | "SERVER_ERROR"
+  | "REASONING_EFFORT_UNSUPPORTED"
+  | "REASONING_CONFIG_INVALID"
+  | "AGENT_LOOKUP_FAILED"
+  | "TEAM_REQUIRES_STREAM"
+  | "CHAT_TIMEOUT"
+  | "TEAM_START_FAILED"
+  | "INBOX_FULL"
+  | "SESSION_FILES_DISABLED";
 
 // ─── TurnSender ───────────────────────────────────────────────────────────────
 

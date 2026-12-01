@@ -158,6 +158,8 @@ export class WebSocketAgent {
   private _sessionId?: string;
   private socket: WebSocket | null = null;
   private socketPromise: Promise<void> | null = null;
+  /** 当前 socketPromise 的 reject，供 abort 主动中断建连，避免等待 onclose 悬挂。 */
+  private socketPromiseReject: ((error: Error) => void) | null = null;
   private socketReady = false;
   /** 服务端返回的 WebSocket 通道地址（已内嵌 sessionId 与 token）。 */
   private channelUrl?: string;
@@ -470,6 +472,15 @@ export class WebSocketAgent {
     this.chatAbort?.abort();
     // steer 是独立请求，不受 chatAbort 管辖，必须一起掐掉。
     this.steerChannel.abortAll();
+    // 工具通道仍在建立（socketPromise 未决）时，仅 abort chat/steer 无法释放 requestAI，
+    // 导致停止按钮无响应、UI 状态不变。必须主动关闭 socket 并直接 reject socketPromise：
+    // WebSocket.close 在 OPEN 状态下不会立即触发 onclose，等待 onclose 可能长期悬挂。
+    if (this.socketPromise) {
+      this.stopReconnect = true;
+      this.socket?.close(1000);
+      this.socketPromiseReject?.(new Error("Tool channel aborted by user"));
+      try { await this.socketPromise; } catch { /* 由 requestAI 的 abort 分支统一处理 */ }
+    }
     await this.stopRemoteGeneration();
   }
 
@@ -955,12 +966,14 @@ export class WebSocketAgent {
     if (this.socketPromise) return this.socketPromise;
     this.stopReconnect = false;
     this.socketPromise = new Promise<void>((resolve, reject) => {
+      this.socketPromiseReject = reject;
       void this.openToolChannel(resolve, reject);
     });
     try {
       await this.socketPromise;
     } finally {
       this.socketPromise = null;
+      this.socketPromiseReject = null;
     }
   }
 
@@ -1015,10 +1028,45 @@ export class WebSocketAgent {
       const socket = new WebSocket(this.buildChannelUrl());
       this.socket = socket;
       // 仅在收到 WELCOME 后才 resolve，避免与 socketReady 竞态导致重复建连被 4001 顶替。
+      let settled = false;
+      const settle = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        fn();
+      };
+      // 服务端对同一 sessionId 的并发连接会静默丢弃部分连接（不发 WELCOME）。
+      // 若既不超时也不 reject，socketPromise 会永久悬挂，导致 requestAI 卡住、停止按钮无响应。
+      // 超时后主动 close 并 reject 本轮，同时停止自动重连：因为同一个 sessionId 再次重连仍可能被丢弃，
+      // 陷入无限循环；由下一轮用户操作重新触发 ensureToolChannel，按需新建 session 恢复。
+      const welcomeTimeout = setTimeout(() => {
+        settle(() => {
+          this.stopReconnect = true;
+          socket.close(4002);
+          reject(new Error("Tool WebSocket WELCOME timeout"));
+        });
+      }, 10000);
       socket.onopen = () => { /* 等待 WELCOME */ };
-      socket.onmessage = (message) => this.handleWsMessage(message.data, resolve);
-      socket.onerror = () => { reject(new Error("Tool WebSocket connection failed")); };
-      socket.onclose = (event) => this.handleWsClose(event.code);
+      socket.onmessage = (message) => {
+        this.handleWsMessage(message.data, () => {
+          settle(() => {
+            clearTimeout(welcomeTimeout);
+            resolve();
+          });
+        });
+      };
+      socket.onerror = () => {
+        settle(() => {
+          clearTimeout(welcomeTimeout);
+          reject(new Error("Tool WebSocket connection failed"));
+        });
+      };
+      socket.onclose = (event) => {
+        settle(() => {
+          clearTimeout(welcomeTimeout);
+          reject(new Error(`Tool WebSocket closed before WELCOME, code=${event.code}`));
+        });
+        this.handleWsClose(event.code);
+      };
     } catch (error) {
       reject(error instanceof Error ? error : new Error(String(error)));
     }

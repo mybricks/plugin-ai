@@ -185,6 +185,14 @@ function normalizeTurnErrorCode(value: unknown): TurnRecord["errorCode"] | undef
     case "MODEL_ERROR":
     case "SESSION_CONFLICT":
     case "SERVER_ERROR":
+    case "REASONING_EFFORT_UNSUPPORTED":
+    case "REASONING_CONFIG_INVALID":
+    case "AGENT_LOOKUP_FAILED":
+    case "TEAM_REQUIRES_STREAM":
+    case "CHAT_TIMEOUT":
+    case "TEAM_START_FAILED":
+    case "INBOX_FULL":
+    case "SESSION_FILES_DISABLED":
       return value;
     default:
       return undefined;
