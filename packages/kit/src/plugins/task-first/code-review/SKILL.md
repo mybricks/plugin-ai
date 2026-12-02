@@ -50,6 +50,7 @@ changes:
     tasks: [T-001]
     checks:                     # 审查结论
       - title: 头像地址存在第三方来源风险
+        cat: sec
         severity: critical
         desc: >-
           头像使用外部地址时，打开个人资料页会向第三方发送访问请求。
@@ -66,6 +67,7 @@ changes:
     tasks: [T-001]                   # 发现额外的改动点，定位和修改头像需求同一个commit，猜测为意外修改，归属到头像需求中
     checks:
       - title: 用户无法查看历史头像
+        cat: func
         severity: critical
         desc: 历史头像展示被删除后，用户无法在个人资料页查看之前使用过的头像。
         action: prod_decide
@@ -85,10 +87,11 @@ changes:
   - 已审查，发现有问题，则补齐问题项，问题项如下；
   每项仅允许以下字段
   - `title`：标题一针见血地指出问题所在，面向非研发同学。
+  - `cat`：可选，按问题主要性质单选 `func`（功能）、`arch`（架构与可维护性）、`perf`（性能）或 `sec`（安全），没有合适的可以省略该字段。
   - `severity`：`block` / `critical` / `suggest`，含义见下表。
   - `desc`：描述触发场景和用户或业务后果，足够一针见血，不要包含各类任务ID、代码文件、组件名称等研发术语。
   - `action`：必填，取 `ai_fix`（AI 修复，预期行为已明确，改动范围可控）、`prod_decide`（产品决策，修复方向取决于尚未确定的业务规则或产品取舍）或 `dev_collab`（研发协作，推进前需要研发确认技术事实、界定影响范围、协调外部依赖或完成修改）。
-  - `next`：非空字符串，用一句话写清当前应采取的具体行动。
+  - `next`：可选，字符串，用一句话写清当前应采取的具体行动。研发协作时写明需要协作的角色或团队及具体事项、产品决策时提供需要决策的具体问题、其他类型则不需要声明。
 - `defs` 每项仅允许 `id`、`title`、`kind`、`file`、`symbol`、`route`、`desc`、`parent`；`id` 唯一、非空、无首尾空白且不为 `root`，`kind` 取 `function`、`component`、`page`、`endpoint`、`config`、`data`。
 
 ## 严重等级

@@ -50,7 +50,7 @@ changes:
 - `root.title` 为非空总览标题。
 - `defs` 是对象定义数组，每项必填唯一稳定的 `id`、非空 `title`、`kind`（`page`、`component`、`data`、`function`、`endpoint`、`config`），可选项目相对路径 `file`、代码符号 `symbol`、接口 `route`、说明 `desc` 和页面归属 `parent`。`parent` 可为页面 ID 或页面 ID 数组，仅 `component` 和 `data` 可填写，引用必须存在且有源码依据。
 - `changes` 是改动点数组，每项必填简短、唯一且稳定的 `id`（如 `C-001`）、用一两句话说明本次对 `ref` 的修改，形成 `desc`、关联任务 ID 数组 `tasks`。`ref` 必须引用 `defs` 中的对象；`tasks` 可包含多个当前任务文档中的任务 ID。
-- `checks` 是可选的改动点级审查结果。字段不存在表示未审查或需要重新审查；`checks: []` 表示已经审查且没有发现问题；非空数组表示已审查且包含审查结果。首次维护不生成 `checks`；改动点对应的代码发生变化时，删除该改动点的 `checks` 字段，并建议用户使用 `code-review` 技能审查。每项仅包含非空 `title`、`severity`（`block`、`critical`、`suggest`）、非空 `desc`、`action`（`ai_fix`、`prod_decide`、`dev_collab`）和非空 `next`。
+- `checks` 是可选的改动点级审查结果。字段不存在表示未审查或需要重新审查；`checks: []` 表示已经审查且没有发现问题；非空数组表示已审查且包含审查结果。首次维护不生成 `checks`；改动点对应的代码发生变化时，删除该改动点的 `checks` 字段，并建议用户使用 `code-review` 技能审查。
 - 需要保留的空集合使用 `[]`；未审查或需要重新审查时省略 `checks` 字段。各对象只使用上述字段。
 
 ## 执行步骤
