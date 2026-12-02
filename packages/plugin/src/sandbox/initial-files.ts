@@ -77,8 +77,8 @@ export async function syncInitialFiles(
     })
     .map((file) => file.path);
 
-  if (filesToUpdate.length) await sandbox.files.writeFiles(filesToUpdate);
-  if (pathsToDelete.length) await sandbox.files.removeFiles(pathsToDelete);
+  if (filesToUpdate.length) await sandbox.files.writeFiles(filesToUpdate, { init: true });
+  if (pathsToDelete.length) await sandbox.files.removeFiles(pathsToDelete, { init: true });
 }
 
 export interface AttachFilesOptions {

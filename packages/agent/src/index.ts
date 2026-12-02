@@ -52,6 +52,7 @@ export type {
   AgentSandboxFile,
   AgentSandboxFileEntry,
   AgentSandboxListOptions,
+  SandboxFileOptions,
   AgentSandboxFindInput,
   AgentSandboxFindResult,
   AgentSandboxFiles,

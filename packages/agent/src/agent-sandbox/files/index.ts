@@ -24,6 +24,11 @@ export interface AgentSandboxListOptions {
   recursive?: boolean;
 }
 
+/** Marks file changes that initialize or reconcile a host snapshot. */
+export interface SandboxFileOptions {
+  init?: boolean;
+}
+
 /** Atomic file-system operations used by AgentSandbox tools. */
 export interface AgentSandboxFiles {
   /**
@@ -33,8 +38,8 @@ export interface AgentSandboxFiles {
   list(path?: string, options?: AgentSandboxListOptions): Promise<AgentSandboxFileEntry[]>;
   read(path: string): Promise<AgentSandboxFile | null>;
   readFiles(paths: string[]): Promise<AgentSandboxFile[]>;
-  write(file: { path: string; content: string }): Promise<void>;
-  writeFiles(files: Array<{ path: string; content: string }>): Promise<void>;
-  remove(path: string): Promise<void>;
-  removeFiles(paths: string[]): Promise<void>;
+  write(file: { path: string; content: string }, options?: SandboxFileOptions): Promise<void>;
+  writeFiles(files: Array<{ path: string; content: string }>, options?: SandboxFileOptions): Promise<void>;
+  remove(path: string, options?: SandboxFileOptions): Promise<void>;
+  removeFiles(paths: string[], options?: SandboxFileOptions): Promise<void>;
 }

@@ -14,13 +14,13 @@ import {
   type AgentSandboxCommandTransport,
 } from "../commands";
 import { DEFAULT_BASH_ALLOWED_COMMANDS } from "../commands/helpers/file-access";
-import type { AgentSandboxFile, AgentSandboxFileEntry, AgentSandboxFiles, AgentSandboxListOptions } from "../files";
+import type { AgentSandboxFile, AgentSandboxFileEntry, AgentSandboxFiles, AgentSandboxListOptions, SandboxFileOptions } from "../files";
 import type { AgentSandbox } from "../types";
 
 export interface SandboxV1 {
   getFiles(): Promise<AgentSandboxFile[]>;
-  updateFiles(files: Array<{ path: string; content: string }>): Promise<void>;
-  deleteFiles(paths: string[]): Promise<void>;
+  updateFiles(files: Array<{ path: string; content: string }>, options?: SandboxFileOptions): Promise<void>;
+  deleteFiles(paths: string[], options?: SandboxFileOptions): Promise<void>;
   getContext?: () => Promise<string | null>;
 }
 
@@ -88,9 +88,9 @@ export function createAgentSandboxFilesFromV1(sandbox: SandboxV1): AgentSandboxF
       const requested = new Set(paths);
       return (await sandbox.getFiles()).filter((file) => requested.has(file.path));
     },
-    write: async (file) => sandbox.updateFiles([file]),
+    write: async (file, options) => sandbox.updateFiles([file], options),
     writeFiles: sandbox.updateFiles.bind(sandbox),
-    remove: async (path) => sandbox.deleteFiles([path]),
+    remove: async (path, options) => sandbox.deleteFiles([path], options),
     removeFiles: sandbox.deleteFiles.bind(sandbox),
   };
 }

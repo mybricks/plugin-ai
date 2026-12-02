@@ -33,6 +33,7 @@ import {
   isAgentSandbox,
   type AgentSandbox,
   type AgentSandboxFileEntry,
+  type SandboxFileOptions,
   type AgentSandboxFindResult,
 } from "../agent-sandbox";
 import { buildModeCatalogSection, buildModeStatusSection, getActivePlanFile, getAvailableAgentModes, type ActivePlanFile } from "../mode-manager";
@@ -285,11 +286,11 @@ export interface Sandbox {
   /**
    * 写入文件。失败时 reject（抛出错误）。
    */
-  updateFiles(files: Array<{ path: string; content: string }>): Promise<void>;
+  updateFiles(files: Array<{ path: string; content: string }>, options?: SandboxFileOptions): Promise<void>;
   /**
    * 删除文件。失败时 reject（抛出错误）。
    */
-  deleteFiles(paths: string[]): Promise<void>;
+  deleteFiles(paths: string[], options?: SandboxFileOptions): Promise<void>;
   /**
    * 获取静态背景上下文信息（代码规则、主题等项目信息）。
    * 返回的文本内容会通过 getStableContextMessages 注入到 LLM 上下文中。

@@ -42,6 +42,7 @@ export type {
   AgentSandboxCommandTransport,
   AgentSandboxCommands,
   AgentSandboxFiles,
+  SandboxFileOptions,
   CreateAgentSandboxFromV1Options,
   SandboxV1,
 } from "../../agent/src";

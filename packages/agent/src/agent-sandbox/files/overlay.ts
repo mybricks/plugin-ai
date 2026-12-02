@@ -66,21 +66,21 @@ export function createAgentSandboxOverlay(
     list: base.files.list.bind(base.files),
     read,
     readFiles,
-    write: async (file) => {
+    write: async (file, options) => {
       await assertWritable(file.path);
-      await base.files.write(file);
+      await base.files.write(file, options);
     },
-    writeFiles: async (wfiles) => {
+    writeFiles: async (wfiles, options) => {
       await assertWritableFiles(wfiles.map((file) => file.path));
-      await base.files.writeFiles(wfiles);
+      await base.files.writeFiles(wfiles, options);
     },
-    remove: async (path) => {
+    remove: async (path, options) => {
       await assertDeletable(path);
-      await base.files.remove(path);
+      await base.files.remove(path, options);
     },
-    removeFiles: async (paths) => {
+    removeFiles: async (paths, options) => {
       await assertDeletableFiles(paths);
-      await base.files.removeFiles(paths);
+      await base.files.removeFiles(paths, options);
     },
   };
 

@@ -188,7 +188,7 @@ export class FileHmr {
       (file): file is { path: string; content: string } => !!file,
     );
     if (filesToUpdate.length) {
-      await sandbox.files.writeFiles(filesToUpdate);
+      await sandbox.files.writeFiles(filesToUpdate, { init: true });
       const hashes = await mapWithConcurrency(filesToUpdate, 4, async (file) => ({
         path: file.path,
         hash: await sha256(file.content),
@@ -210,7 +210,7 @@ export class FileHmr {
         })
         .map((file) => file.path);
       if (pathsToDelete.length) {
-        await sandbox.files.removeFiles(pathsToDelete);
+        await sandbox.files.removeFiles(pathsToDelete, { init: true });
         for (const path of pathsToDelete) this.localHashMap.delete(path);
       }
     }

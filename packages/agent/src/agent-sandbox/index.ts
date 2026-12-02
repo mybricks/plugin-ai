@@ -2,6 +2,7 @@ export type {
   AgentSandboxFile,
   AgentSandboxFileEntry,
   AgentSandboxListOptions,
+  SandboxFileOptions,
   AgentSandboxFiles,
 } from "./files";
 export { createAgentSandboxOverlay } from "./files/overlay";
