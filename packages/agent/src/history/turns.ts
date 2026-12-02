@@ -56,6 +56,10 @@ export class TurnsManager {
         return (await manager.all()).filter(turn => matches(turn) && (!child || turn.id !== child.id));
       },
       async loadTurns(_key, options) {
+        if (manager.history.loadTurns && options.after && options.limit === undefined && manager.pending.size === 0) {
+          const page = await manager.history.loadTurns(manager.key, { after: options.after });
+          return { ...page, turns: page.turns.filter(matches) };
+        }
         if (manager.history.loadTurns && !options.after && options.limit !== undefined) {
           const selected: TurnRecord[] = [];
           let before = options.before;

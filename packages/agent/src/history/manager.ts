@@ -15,6 +15,7 @@ export type HistoryManagerListener = (snapshot: HistoryManagerSnapshot) => void;
 export interface HistoryLoadResult {
   turns: TurnRecord[];
   compactRecord: CompactRecord | null;
+  hasMore: boolean;
 }
 
 /**
@@ -106,7 +107,7 @@ export class HistoryManager {
 
   /**
    * Agent 在将 turns 写入内存后调用，将状态切为 ready 并通知订阅者。
-   * 此时订阅者调用 agent.getTurns() 能拿到完整数据。
+   * 此时面板可以读取已加载的轮次。
    */
   markReady(opts?: { hasMore?: boolean }): void {
     this.status = "ready";
@@ -161,7 +162,7 @@ export class HistoryManager {
   private async load(): Promise<HistoryLoadResult> {
     const { history, key } = this.options;
     if (!history || !key) {
-      return { turns: [], compactRecord: null };
+      return { turns: [], compactRecord: null, hasMore: false };
     }
 
     try {
@@ -178,16 +179,23 @@ export class HistoryManager {
         }
       }
 
-      // 支持分页且已有 compact 边界时，首屏只需要 compact 之后的 turns。
-      // 不要先调用 load()，否则远端 History 仍会发生一次全量拉取。
-      if (compactRecord && history.loadTurns) {
-        return { turns: [], compactRecord: compactRecord as CompactRecord };
+      if (compactRecord && typeof compactRecord !== "string" && history.loadTurns) {
+        const boundaryId = compactRecord.upToTurnId;
+        // 通过游标的前一轮读取包含游标的尾部，供后续 compact 继承摘要。
+        const previous = await history.loadTurns(key, { before: boundaryId, limit: 1 });
+        if (previous.turns.length) {
+          const page = await history.loadTurns(key, { after: previous.turns[0].id });
+          const boundary = page.turns.findIndex(turn => turn.id === boundaryId);
+          if (boundary >= 0) {
+            return { turns: page.turns.slice(boundary), compactRecord, hasMore: true };
+          }
+        }
       }
 
-      // 不支持分页（或没有 compact 边界）时保持原有全量加载兼容行为。
+      // 无法确认游标时全量加载，避免遗漏可见历史。
       const turns = await history.load(key);
       // 注意：不在这里 emit ready，由 Agent.ensureHistoryReady 在写好 turns 后调 markReady()
-      return { turns, compactRecord: compactRecord as CompactRecord | null };
+      return { turns, compactRecord: compactRecord as CompactRecord | null, hasMore: false };
     } catch (error) {
       this.status = "error";
       this.error = error;

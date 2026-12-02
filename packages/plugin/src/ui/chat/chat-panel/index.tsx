@@ -315,7 +315,10 @@ const ChatPanel = forwardRef<ChatPanelRef, ChatPanelProps>(({
       return;
     }
 
-    if (hasMore) await chatAgent.loadMoreHistory(type === "one" ? 1 : 10);
+    if (hasMore) {
+      onExpandHistoryBase("all");
+      await chatAgent.loadMoreHistory(type === "one" ? 1 : 10);
+    }
   }, [chatAgent, collapseCursor?.visibleStartIndex, hasMore, isLoadingMore, onExpandHistoryBase]);
 
   useImperativeHandle(ref, () => ({

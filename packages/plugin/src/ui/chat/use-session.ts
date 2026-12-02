@@ -7,9 +7,8 @@ import type { ToolCallView } from "./messages/tool-renders";
 /** 本地 CodeAgent 与服务端 HttpAgent 共用的会话输入边界。 */
 export type AgentPort = Pick<
   Agent,
-  "events" | "historyManager" | "getTools"
+  "events" | "historyManager" | "getTools" | "getTurns"
 > & {
-  getTurns: (options?: { before?: string; limit?: number }) => TurnRecord[];
   /**
    * 按子 turnId 取子 Agent 的事件总线。本地实现返回真实 Agent 的 events，
    * 远程实现返回由子通道投喂的本地总线。未就绪时返回 undefined。
@@ -17,8 +16,8 @@ export type AgentPort = Pick<
   childAgentEvents?: (turnId: string) => AgentEvents | undefined;
   getSubAgentTurns?: (agentKey: string) => Promise<SubAgentTurnRecord[]>;
   getChildTurns?: (parentTurnId?: string) => Promise<SubAgentTurnRecord[]>;
-  /** 服务端 Agent 的游标分页入口；本地 Agent 仍通过 getTurns(options) 加载。 */
-  loadOlderTurns?: (limit?: number) => Promise<unknown>;
+  /** 本地和服务端 Agent 共用的向前分页入口。 */
+  loadTurns?: (options?: { limit?: number }) => Promise<unknown>;
 };
 
 // ─── 数据模型 ─────────────────────────────────────────────────────────────────
@@ -85,7 +84,7 @@ function turnsToMessageRecords(turns: TurnRecord[]): MessageRecord[] {
 }
 
 async function loadMessageRecords(agent: AgentPort): Promise<MessageRecord[]> {
-  const records = turnsToMessageRecords(await agent.getTurns());
+  const records = turnsToMessageRecords(agent.getTurns());
   if (agent.getChildTurns) {
     const hasChildCalls = records.some(record => record.iterations.some(iter => {
       if ("type" in iter) return false;
@@ -143,6 +142,7 @@ function useHistoryLoader(
   streamingRef: React.MutableRefObject<MessageRecord | null>,
   commit: () => void,
   historyRevisionRef: React.MutableRefObject<number>,
+  loadingMoreAgentRef: React.MutableRefObject<AgentPort | null>,
 ) {
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>(
     () => agent?.historyManager.getSnapshot().status ?? "ready"
@@ -168,7 +168,8 @@ function useHistoryLoader(
       setHistoryStatus(snapshot.status);
       setHistoryError(snapshot.error);
       setHasMore(snapshot.hasMore);
-      if (snapshot.status === "ready") {
+      // 分页调用会自行合并历史，保留正在流式更新的消息。
+      if (snapshot.status === "ready" && loadingMoreAgentRef.current !== agent) {
         const revision = ++historyRevisionRef.current;
         const records = await loadMessageRecords(agent);
         if (cancelled || revision !== historyRevisionRef.current) return;
@@ -187,6 +188,7 @@ function useHistoryLoader(
 
     return () => {
       cancelled = true;
+      historyRevisionRef.current++;
       unsubscribe();
     };
   }, [agent]);
@@ -330,7 +332,7 @@ function useAgentEvents(
 
       a.events.on("turn:resume", async ({ turnId }) => {
         flushCommit();
-        const fromAgent = turnsToMessageRecords(await a.getTurns()).find((r) => r.id === turnId);
+        const fromAgent = turnsToMessageRecords(a.getTurns()).find((r) => r.id === turnId);
         const fromHistory = historyRef.current.find((r) => r.id === turnId);
         const restored = fromAgent ?? fromHistory;
         if (!restored) return;
@@ -610,14 +612,11 @@ function useAgentEvents(
   }, [commit]);
 
   const loadMoreHistory = useCallback(async (agent: AgentPort, limit: number) => {
-    if (agent.loadOlderTurns) {
-      await agent.loadOlderTurns(limit);
-    } else {
-      const oldest = historyRef.current[0];
-      if (!oldest) return;
-      await agent.getTurns({ before: oldest.id, limit });
-    }
+    if (!agent.loadTurns) return;
+    const revision = historyRevisionRef.current;
+    await agent.loadTurns({ limit });
     const records = await loadMessageRecords(agent);
+    if (revision !== historyRevisionRef.current) return;
     const current = [...historyRef.current];
     if (streamingRef.current) current.push(streamingRef.current);
     mergeLiveChildren(records, current);
@@ -637,7 +636,7 @@ export function useSession(agent: AgentPort | undefined) {
   const historyRef = useRef<MessageRecord[]>([]);
   const streamingRef = useRef<MessageRecord | null>(null);
   const historyRevisionRef = useRef(0);
-  const loadingMoreRef = useRef(false);
+  const loadingMoreAgentRef = useRef<AgentPort | null>(null);
   const [messages, setMessages] = useState<MessageRecord[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
@@ -662,16 +661,16 @@ export function useSession(agent: AgentPort | undefined) {
     }
   }, []);
 
-  const { historyStatus, historyError, hasMore } = useHistoryLoader(agent, historyRef, streamingRef, commit, historyRevisionRef);
+  const { historyStatus, historyError, hasMore } = useHistoryLoader(agent, historyRef, streamingRef, commit, historyRevisionRef, loadingMoreAgentRef);
   const { subscribeSession, clearSession, loadMoreHistory: loadMoreHistoryBase } = useAgentEvents(historyRef, streamingRef, commit, historyRevisionRef);
   const loadMoreHistory = useCallback(async (targetAgent: AgentPort, limit: number) => {
-    if (loadingMoreRef.current) return;
-    loadingMoreRef.current = true;
+    if (loadingMoreAgentRef.current) return;
+    loadingMoreAgentRef.current = targetAgent;
     setIsLoadingMore(true);
     try {
       await loadMoreHistoryBase(targetAgent, limit);
     } finally {
-      loadingMoreRef.current = false;
+      loadingMoreAgentRef.current = null;
       setIsLoadingMore(false);
     }
   }, [loadMoreHistoryBase]);

@@ -29,7 +29,7 @@ const simpleReply = makeScriptedRequest([
   },
 ]);
 
-// 30 轮更早历史：首屏不加载，待用户翻页时按需读取。
+// 30 轮早期历史：首屏加载最后一轮作为 compact 游标，其余按需翻页。
 const baseTime = Date.now() - 10 * 60 * 60 * 1000;
 const earlierTurns = Array.from({ length: 30 }, (_, i) =>
   makeTurn({
@@ -72,8 +72,8 @@ export const historyLazyLoadCase: TestCase = {
   group: '历史加载',
   priority: 'P0',
   description:
-    '预设 30 轮更早历史 + 8 轮首屏历史（每轮 4 iters，共 32 iters > 阈值 30）。' +
-    'MockHistory 实现了 loadTurns，Agent 首屏只加载 8 轮，并触发本地折叠。' +
+    '预设 30 轮压缩历史 + 8 轮近期历史（每轮 4 iters，共 32 iters > 阈值 30）。' +
+    'MockHistory 实现了 loadTurns，Agent 首屏加载第 30 轮游标和之后的 8 轮，并触发本地折叠。' +
     '验证本地展开完成后可继续按页读取更早记录。',
   expectedBehavior:
     '初始出现折叠条，只展示最近几轮。' +

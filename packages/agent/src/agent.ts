@@ -513,13 +513,37 @@ export class Agent {
     const localTurns = this.turns.filter((turn) => !loadedIds.has(turn.id));
     this.turns = [...loadedTurns, ...localTurns];
     this.compactRecord = result.compactRecord;
-    // turns 已写好，再通知订阅者，保证 UI 调 getTurns() 时数据已就绪
-    this.historyManager.markReady();
+    // turns 已写好，再通知面板读取已加载的历史。
+    this.historyManager.markReady({ hasMore: result.hasMore });
   }
 
-  /** 获取历史调用记录（供 UI 直接使用） */
+  /** 已加载的轮次，包含向前翻页取得的历史。 */
   getTurns(): TurnRecord[] {
     return this.turns;
+  }
+
+  /** 向前读取一页历史，游标也可以是面板隐藏的已删除轮次。 */
+  async loadTurns({ limit = 20 }: { limit?: number } = {}): Promise<void> {
+    await this.ensureHistoryReady();
+    const before = this.turns[0]?.id;
+    if (!before || !this.historyManager.getSnapshot().hasMore) return;
+
+    const page = await this.historyManager.loadTurns({ before, limit });
+    // 清空历史或另一页先返回时，丢弃过期的请求结果。
+    if (!page || before !== this.turns[0]?.id || !this.historyManager.getSnapshot().hasMore) return;
+
+    const loadedIds = new Set(this.turns.map(turn => turn.id));
+    const older = page.turns.filter(turn => !loadedIds.has(turn.id));
+    this.turns = [...older, ...this.turns];
+    this.historyManager.markReady({ hasMore: older.length > 0 && page.hasMore });
+  }
+
+  /** 保留 compact 游标供消息组装定位，从游标之前加载的轮次不参与请求准备。 */
+  private getContextTurns(): TurnRecord[] {
+    const boundaryId = this.compactRecord?.upToTurnId;
+    if (!boundaryId) return this.turns;
+    const boundary = this.turns.findIndex(turn => turn.id === boundaryId);
+    return boundary > 0 ? this.turns.slice(boundary) : this.turns;
   }
 
   /** 主动关闭某轮建议选项展示。 */
@@ -692,7 +716,7 @@ export class Agent {
     }
 
     // 构建 turn 级消息快照：historyTurns 是当前 turn 可见的历史上下文
-    const historyTurns = this.turns.filter(t => t.id !== turn.id);
+    const historyTurns = this.getContextTurns().filter(t => t.id !== turn.id);
     const turnStartMode = this.getMode();
     const previousMode = getLastRecordedMode(historyTurns);
     // 本次执行内固定 mask 判定；retry 会重新计算，不写入历史。
@@ -1186,17 +1210,12 @@ export class Agent {
     // 图片仍在历史 messages 里（Ask / Plan 轮不参与 mask），
     // 此时也需要路由到视觉模型，否则普通模型无法处理 image_url。
     const hasPlanHistoryImage = !attachments?.length && effectiveRequestMode === AgentModeEnum.Build
-      ? (() => {
-          for (let i = this.turns.length - 1; i >= 0; i--) {
-            const t = this.turns[i];
-            const turnMode = getTurnMode(t);
-            if (turnMode === AgentModeEnum.Plan || turnMode === AgentModeEnum.Ask) {
-              if (t.userAttachments?.some(a => a.type === "image")) return true;
-            }
-          }
-          return false;
-        })()
-      : false;
+      && this.getContextTurns().some(turn => {
+        if (turn.id === this.compactRecord?.upToTurnId || turn.retried || turn.deleted) return false;
+        const turnMode = getTurnMode(turn);
+        return (turnMode === AgentModeEnum.Plan || turnMode === AgentModeEnum.Ask)
+          && turn.userAttachments?.some(attachment => attachment.type === "image");
+      });
     if (rest.aiRole !== FLASH_AI_ROLE && (attachments?.length || hasPlanHistoryImage)) {
       rest.aiRole = "image";
     }

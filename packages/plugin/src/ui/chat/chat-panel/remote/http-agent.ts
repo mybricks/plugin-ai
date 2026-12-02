@@ -479,7 +479,8 @@ export class HttpAgent {
     return this.childAgentBuses.get(turnId);
   }
 
-  async loadOlderTurns(limit = DEFAULT_TURNS_PAGE_SIZE): Promise<TurnsPage> {
+  /** 向前读取一页历史并合并到客户端已加载的轮次。 */
+  async loadTurns({ limit = DEFAULT_TURNS_PAGE_SIZE }: { limit?: number } = {}): Promise<TurnsPage> {
     await this.historyInitialization;
     if (!this.turnsPage.hasMore || !this.turnsPage.oldestTurnId) {
       return { turns: [], hasMore: false, oldestTurnId: null };
