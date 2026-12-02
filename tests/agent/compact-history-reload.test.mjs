@@ -185,6 +185,41 @@ test('failed compact history loading rejects the request instead of sending inco
   assert.equal(called, false);
 });
 
+test('manual compact persists the summary and cursor without adding a user turn', async () => {
+  const records = [
+    { id: 'older', userText: 'earlier', status: 'success', startTime: 1, endTime: 2, iterations: [] },
+    { id: 'newer', userText: 'later', status: 'success', startTime: 3, endTime: 4, iterations: [] },
+  ];
+  let saved;
+  const history = {
+    load: async () => structuredClone(records), loadCompact: async () => null,
+    saveCompact: async (_key, value) => { saved = structuredClone(value); },
+    append: async () => assert.fail('manual compact must not append a turn'),
+    update: async () => {}, clear: async () => {},
+  };
+  const agent = new Agent({ key: 'manual', history, summary: false, compact: { enabled: false },
+    request: async ({ emits }) => { emits.write('<compact>summary</compact>'); emits.complete(); },
+  });
+  const result = await agent.compactHistory();
+  assert.equal(result.upToTurnId, 'newer');
+  assert.equal(saved.content, 'summary');
+  assert.deepEqual(agent.getTurns().map(turn => turn.id), ['older', 'newer']);
+  assert.equal(await agent.compactHistory(), null);
+});
+
+test('manual compact reports persistence failure and keeps the old cursor', async () => {
+  const history = {
+    load: async () => [{ id: 'one', userText: 'old', status: 'success', startTime: 1, endTime: 2, iterations: [] }],
+    loadCompact: async () => null, saveCompact: async () => { throw new Error('save failed'); },
+    append: async () => {}, update: async () => {}, clear: async () => {},
+  };
+  const agent = new Agent({ key: 'manual-failure', history, summary: false, compact: { enabled: false },
+    request: async ({ emits }) => { emits.write('<compact>summary</compact>'); emits.complete(); },
+  });
+  await assert.rejects(agent.compactHistory(), /save failed/);
+  assert.equal(agent.getCompactRecord(), null);
+});
+
 test('prepends older pages to shared history while preserving the compacted model request', async () => {
   const turns = ['earliest', 'older', 'deleted', 'boundary', 'recent'].map((id, index) => ({
     id, userText: id, status: 'success', startTime: index * 2 + 1, endTime: index * 2 + 2, iterations: [],

@@ -575,6 +575,19 @@ export class Agent {
     return this.compactRecord;
   }
 
+  /** 主动压缩已结束的历史，成功后才更新持久化游标。 */
+  async compactHistory(signal?: AbortSignal): Promise<CompactRecord | null> {
+    await this.ensureHistoryReady();
+    if (!this.historyManager.hasStorage()) throw new Error("History storage is required for manual compact");
+    if (signal?.aborted) throw new Error("Manual compact aborted");
+    const source = this._getCompactSourceTurns();
+    const boundary = source.findIndex(turn => turn.id === this.compactRecord?.upToTurnId);
+    if (source.length <= boundary + 1) return null;
+    const ok = await this._runAutoCompact(source[source.length - 1], signal, true, undefined, undefined, true);
+    if (!ok) throw new Error(signal?.aborted ? "Manual compact aborted" : "Manual compact failed");
+    return this.compactRecord;
+  }
+
   /**
    * 获取与当前 agentKey 绑定的 History 视图（BoundHistory）。
    * 所有方法已隐藏 key 参数，供 sandbox 等外部调用方直接使用。
@@ -2033,6 +2046,7 @@ IMPORTANT: 不要调用工具！
     enableRetry = false,
     onRetry?: (attempt: number) => void,
     onAttempt?: (subTurn: TurnRecord) => void,
+    requirePersistence = false,
   ): Promise<boolean> {
     const COMPACT_PROMPT =
       "你的任务是创建一份详细的对话总结，重点关注用户的明确请求和你之前的操作。这份总结应全面涵盖技术细节、代码模式和架构决策，这些内容对于后续的开发工作至关重要，同时又不丢失上下文。\n" +
@@ -2201,6 +2215,13 @@ IMPORTANT: 不要调用工具！
     }
 
     if (bestCompactRecord) {
+      if (requirePersistence) {
+        if (signal?.aborted) throw new Error("Manual compact aborted");
+        await this.historyManager.saveCompact(bestCompactRecord);
+        if (signal?.aborted) throw new Error("Manual compact aborted after saving");
+        this.compactRecord = bestCompactRecord;
+        return true;
+      }
       this.compactRecord = bestCompactRecord;
 
       // 持久化到 History 的独立存储槽
