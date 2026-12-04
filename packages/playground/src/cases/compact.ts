@@ -101,6 +101,28 @@ const COMPACT_RETRY_HISTORY = makeTextHistory(
   }))
 );
 
+// 异常历史视图：约 615K token，首轮带工具结果。
+// 大文本放在 thinking 中，避免占满聊天正文；不带 usage 以便由 maxTurns 决定是否 warmup。
+const OVERSIZED_TOOL_MARKER = "OVERSIZED_TOOL_RESULT_";
+const oversizedHead = (index: number) => `HISTORY_${index}_START`;
+const oversizedHistory = Array.from({ length: 3 }, (_, index) => makeTurn({
+  userText: `异常历史 ${index + 1}`,
+  iterations: [{
+    content: `历史回复 ${index + 1}`,
+    thinkingContent: `${oversizedHead(index + 1)} ` + "x".repeat(820_000),
+    ...(index === 0 ? { toolCalls: [{ name: "read_file", result: OVERSIZED_TOOL_MARKER.repeat(30) }] } : {}),
+  }],
+}));
+
+// compact-error 与 oversized-handoff 专用：每一轮都带 handoff 摘要。
+// 没有摘要时兜底链路的 handoff 档会被跳过，带上摘要才能验证它逐轮替换历史。
+const OVERSIZED_HANDOFF_SUMMARY_MARKER = "OVERSIZED_HANDOFF_SUMMARY";
+const oversizedHandoffSummary = (index: number) => `${OVERSIZED_HANDOFF_SUMMARY_MARKER}_${index}`;
+const oversizedHandoffHistory = oversizedHistory.map((turn, index) => ({
+  ...turn,
+  handoff: `${oversizedHandoffSummary(index + 1)}: 第 ${index + 1} 轮异常历史摘要`,
+}));
+
 const COMPACT_HANDOFF_TOOL_MARKER = "VERY_LONG_TOOL_RESULT_MARKER";
 const COMPACT_NO_HANDOFF_TOOL_MARKER = "NO_HANDOFF_TOOL_RESULT_MARKER";
 const COMPACT_HANDOFF_SUMMARY_MARKER = "HANDOFF_SUMMARY_MARKER";
@@ -264,31 +286,29 @@ export const compactWithToolsCase: TestCase = {
   ],
 };
 
-export const compactHandoffCase: TestCase = {
-  id: "compact-handoff",
-  name: "compact 使用 handoff 替代历史轮次",
-  group: "Compact",
-  description: "预设历史中第一轮有 handoff 和大工具结果，第二轮没有 handoff 且带附件。触发 compact 后，compact fork 应只用第一轮 handoff，并完整保留第二轮工具结果和附件。",
-  expectedBehavior: "Inspector 中 compact fork messages 包含 HANDOFF_SUMMARY_MARKER，不包含 VERY_LONG_TOOL_RESULT_MARKER，同时保留 NO_HANDOFF_TOOL_RESULT_MARKER 和 COMPACT_NO_HANDOFF_IMAGE。",
-  initialTurns: compactHandoffHistory,
-  request: async (params) => {
+/**
+ * compact 的四档策略里，前两档（全量、mask）失败后由第三档 handoff 成功。
+ * 第一档能看到原始工具结果，第二档只遮蔽工具结果，第三档才替换成摘要。
+ */
+function makeCompactHandoffRequest(): TestCase["request"] {
+  let compactAttempts = 0;
+  return async (params) => {
     const msgs = params.messages ?? [];
-    const isCompactFork = isCompactRequest(msgs);
-
     await new Promise(r => setTimeout(r, 300));
 
-    if (isCompactFork) {
+    if (isCompactRequest(msgs)) {
+      compactAttempts++;
+      if (compactAttempts < 3) {
+        params.emits.error?.(new Error(`compact 第 ${compactAttempts} 档失败`));
+        return;
+      }
       const serialized = JSON.stringify(msgs);
-      const hasHandoff = serialized.includes(COMPACT_HANDOFF_SUMMARY_MARKER);
-      const hasOriginalTool = serialized.includes(COMPACT_HANDOFF_TOOL_MARKER);
-      const hasNoHandoffTool = serialized.includes(COMPACT_NO_HANDOFF_TOOL_MARKER);
-      const hasAttachment = serialized.includes(COMPACT_ATTACHMENT_MARKER);
       const compact = `<compact>
 handoff 替换验证：
-- hasHandoff=${hasHandoff}
-- hasOriginalTool=${hasOriginalTool}
-- hasNoHandoffTool=${hasNoHandoffTool}
-- hasAttachment=${hasAttachment}
+- hasHandoff=${serialized.includes(COMPACT_HANDOFF_SUMMARY_MARKER)}
+- hasOriginalTool=${serialized.includes(COMPACT_HANDOFF_TOOL_MARKER)}
+- hasNoHandoffTool=${serialized.includes(COMPACT_NO_HANDOFF_TOOL_MARKER)}
+- hasAttachment=${serialized.includes(COMPACT_ATTACHMENT_MARKER)}
 </compact>`;
       for (const chunk of compact.match(/.{1,20}/g) ?? []) {
         await new Promise(r => setTimeout(r, 15));
@@ -306,17 +326,47 @@ handoff 替换验证：
     }
     params.emits.onFinishReason?.("stop");
     params.emits.complete?.("");
-  },
+  };
+}
+
+export const compactHandoffCase: TestCase = {
+  id: "compact-handoff",
+  name: "compact 使用 handoff 替代历史轮次",
+  group: "Compact",
+  description: "预设历史中第一轮有 handoff 和大工具结果，第二轮没有 handoff 且带附件。前两档策略失败后，第三档 handoff 用摘要替换第一轮，并完整保留第二轮工具结果和附件。",
+  expectedBehavior: "Inspector 中三次 compact fork 依次为：全量（含原始工具结果）、mask（工具结果被遮蔽）、handoff（含摘要、不含原始工具结果）。最终主 Agent 正常回复。",
+  initialTurns: compactHandoffHistory,
+  request: makeCompactHandoffRequest(),
   compactOptions: { enabled: true, maxTurns: 1 },
   assertions: [
     assertFirstSnapshotIsCompact("warmup 先发 compact fork"),
-    assertCompactCount("compact fork 次数", 1, 2),
+    assertCompactCount("compact fork 次数", 3, 4),
     {
-      name: "handoff 替代大工具结果",
+      name: "全量档保留原始工具结果，不使用摘要",
       run: ({ snapshots }) => {
-        const compactSnapshot = getCompactSnapshots(snapshots)[0];
-        if (!compactSnapshot) return null;
-        const serialized = JSON.stringify(compactSnapshot.params.messages ?? []);
+        const snapshot = getCompactSnapshots(snapshots)[0];
+        if (!snapshot) return null;
+        const serialized = JSON.stringify(snapshot.params.messages ?? []);
+        const pass = serialized.includes(COMPACT_HANDOFF_TOOL_MARKER) && !serialized.includes(COMPACT_HANDOFF_SUMMARY_MARKER);
+        return { pass, message: pass ? "原始历史完整" : "全量档历史不符合预期" };
+      },
+    },
+    {
+      name: "mask 档只遮蔽工具结果，仍不使用摘要",
+      run: ({ snapshots }) => {
+        const snapshot = getCompactSnapshots(snapshots)[1];
+        if (!snapshot) return null;
+        const serialized = JSON.stringify(snapshot.params.messages ?? []);
+        const pass = !serialized.includes(COMPACT_HANDOFF_TOOL_MARKER) && !serialized.includes(COMPACT_HANDOFF_SUMMARY_MARKER);
+        return { pass, message: pass ? "工具结果已遮蔽" : "mask 档历史不符合预期" };
+      },
+    },
+    {
+      name: "handoff 档用摘要替代第一轮并保留第二轮",
+      run: ({ snapshots }) => {
+        const snapshot = getCompactSnapshots(snapshots)[2];
+        if (!snapshot) return null;
+        const serialized = JSON.stringify(snapshot.params.messages ?? []);
         const pass =
           serialized.includes(COMPACT_HANDOFF_SUMMARY_MARKER) &&
           !serialized.includes(COMPACT_HANDOFF_TOOL_MARKER) &&
@@ -335,8 +385,8 @@ handoff 替换验证：
 
 /**
  * usage 很大时触发 compact，启动时 Agent 插入 WarmupIter 并 emit warmup:start。
- * contextWindow 默认 200k，阈值 = 200k - 20k - 13k = 167000。
- * 当 usage.promptTokens >= 167000 时触发。
+ * contextWindow 默认 253k，阈值 = 253k - 20k - 13k = 220000。
+ * 当 usage.promptTokens >= 220000 时触发。
  * 
  * 为了能看到 warmup 效果，compact 响应延迟 2 秒。
  */
@@ -344,15 +394,15 @@ export const compactWarmupByUsageCase: TestCase = {
   id: "compact-warmup-usage",
   name: "compact 前置 warmup（usage 超阈值）",
   group: "Compact",
-  description: "预设历史 usage.promptTokens = 170000（超过阈值 167000），发消息时触发 warmup:start -> compact -> warmup:complete，UI 显示 WarmupIter。",
+  description: "使用默认窗口，预设最新 usage.promptTokens = 220000，达到默认压缩阈值后触发 warmup。",
   expectedBehavior: "发送消息后，消息气泡内出现 WarmupIter（'启动中...' shimmer + 计时），compact fork 完成（约 2 秒）后 WarmupIter 变为 '启动成功'，主 Agent 正常回复。",
   initialTurns: makeTextHistoryWithUsage([
     { user: "你好", assistant: "你好！有什么可以帮你的？", usage: { promptTokens: 50000, completionTokens: 1000 } },
     { user: "帮我读一下文件", assistant: "好的，文件内容如下...", usage: { promptTokens: 100000, completionTokens: 2000 } },
-    { user: "继续分析", assistant: "分析结果如下...", usage: { promptTokens: 170000, completionTokens: 3000 } },
+    { user: "继续分析", assistant: "分析结果如下...", usage: { promptTokens: 220000, completionTokens: 3000 } },
   ]),
   request: makeCompactWarmupRequest(),
-  compactOptions: { enabled: true, contextWindow: 200_000 },
+  compactOptions: { enabled: true },
   assertions: [
     assertFirstSnapshotIsCompact("usage 阈值触发 warmup compact"),
     assertCompactCount("compact fork 次数", 1, 2),
@@ -381,32 +431,79 @@ export const compactFirstTurnUsageNoCompactCase: TestCase = {
 
 /**
  * compact fork 请求返回错误的例子。
- * 启用重试后会重试 3 次，每次都报错最终失败。
+ * 四档策略按 full → mask → handoff → trim 依次各请求一次，每次携带不同的历史视图，均报错后失败。
  */
 export const compactErrorCase: TestCase = {
   id: "compact-error",
-  name: "compact 接口报错（重试 3 次后失败）",
+  name: "compact 四档策略均失败",
   group: "Compact",
-  description: "compact fork 请求每次都返回 error 事件，重试 3 次后仍失败，WarmupIter 变为 error 态，触发 turn:error。",
-  expectedBehavior: "发送消息后，WarmupIter 显示'启动中...'，compact fork 报错并触发 3 次重试（content 会更新为'正在尝试其他策略进行压缩，第 N 次重试…'），最终 WarmupIter 变为 error 态，底部显示错误'上下文压缩失败，请重试或者点击上方清空历史记录'。",
-  initialTurns: COMPACT_RETRY_HISTORY,
+  description: "compact fork 四档策略各请求一次并全部返回 error：full 保留原始历史，mask 遮蔽工具结果，handoff 用摘要替换历史，trim 关闭 handoff 并按预算截取原始历史，最终 WarmupIter 变为 error 态。",
+  expectedBehavior: "发送消息后，WarmupIter 显示'启动中...'，compact fork 报错并依次切换压缩策略（content 会更新为'正在尝试其他策略进行压缩，第 N 次重试…'），最终 WarmupIter 变为 error 态，底部显示错误'上下文压缩失败，请重试或者点击上方清空历史记录'。",
+  initialTurns: oversizedHandoffHistory,
   request: makeCompactErrorRequest(),
   compactOptions: { enabled: true, maxTurns: 1 },
+  maskOptions: { maxTurns: 0 },
   assertions: [
     assertFirstSnapshotIsCompact("warmup 先发 compact fork"),
-    assertCompactCount("compact 失败重试次数", 4, 4),
+    assertCompactCount("compact 失败尝试次数", 4, 4),
+    {
+      name: "full 策略：原始历史与未遮蔽的工具结果",
+      run: ({ snapshots }) => {
+        const snapshot = getCompactSnapshots(snapshots)[0];
+        if (!snapshot) return null;
+        const messages = JSON.stringify(snapshot.params.messages);
+        const pass = messages.includes(OVERSIZED_TOOL_MARKER) &&
+          messages.includes(oversizedHead(1)) && messages.includes(oversizedHead(3));
+        return { pass, message: pass ? "原始历史完整" : "full 策略历史不符合预期" };
+      },
+    },
+    {
+      name: "mask 策略：仅遮蔽工具结果，历史范围不变",
+      run: ({ snapshots }) => {
+        const snapshot = getCompactSnapshots(snapshots)[1];
+        if (!snapshot) return null;
+        const messages = JSON.stringify(snapshot.params.messages);
+        const pass = !messages.includes(OVERSIZED_TOOL_MARKER) &&
+          messages.includes(oversizedHead(1)) && messages.includes(oversizedHead(3));
+        return { pass, message: pass ? "工具结果已遮蔽" : "mask 策略历史不符合预期" };
+      },
+    },
+    {
+      name: "handoff 策略：每一轮都替换为摘要",
+      run: ({ snapshots }) => {
+        const snapshot = getCompactSnapshots(snapshots)[2];
+        if (!snapshot) return null;
+        const messages = JSON.stringify(snapshot.params.messages);
+        const replaced = [1, 2, 3].map(index => messages.includes(oversizedHandoffSummary(index)));
+        const kept = [1, 2, 3].map(index => messages.includes(oversizedHead(index)));
+        const pass = replaced.every(Boolean) && !kept.some(Boolean) && !messages.includes(OVERSIZED_TOOL_MARKER);
+        return { pass, message: pass ? "三轮均已替换为摘要" : `摘要=${replaced.join("/")}, 原文=${kept.join("/")}` };
+      },
+    },
+    {
+      name: "trim 策略：截取原始历史，不使用 handoff",
+      run: ({ snapshots }) => {
+        const snapshot = getCompactSnapshots(snapshots)[3];
+        if (!snapshot) return null;
+        const messages = JSON.stringify(snapshot.params.messages);
+        const keptSummaries = [1, 2, 3].map(index => messages.includes(oversizedHandoffSummary(index)));
+        const keptTurns = [1, 2, 3].map(index => messages.includes(oversizedHead(index)));
+        const pass = !keptSummaries.some(Boolean) && !keptTurns[0] && keptTurns[2];
+        return { pass, message: pass ? "已截去最旧历史并保留最近原文" : `摘要=${keptSummaries.join("/")}, 原文=${keptTurns.join("/")}` };
+      },
+    },
   ],
 };
 
 /**
  * compact fork 请求返回空内容（无 <compact> 标签）的例子。
- * 启用重试后每次都没有标签，3 次重试后最终失败。
+ * full、mask、trim 三档均未返回有效标签后失败（历史没有摘要时 handoff 档自动跳过）。
  */
 export const compactEmptyResponseCase: TestCase = {
   id: "compact-empty-response",
-  name: "compact 无有效返回（重试 3 次后失败）",
+  name: "compact 可用策略均无有效返回",
   group: "Compact",
-  description: "compact fork 每次返回内容但不含 <compact> 标签，重试 3 次（保持相同历史轮数）后失败，WarmupIter 变为 error 态，触发 turn:error。",
+  description: "compact fork 每次返回内容但不含 <compact> 标签，full、mask、trim 三档均失败（历史没有摘要时 handoff 档自动跳过），WarmupIter 变为 error 态，触发 turn:error。",
   expectedBehavior: "发送消息后，WarmupIter 显示'启动中...'，compact fork 3 次均返回无效内容，content 更新显示重试进度，最终 WarmupIter 变为 error 态，底部显示错误'上下文压缩失败，请重试或者点击上方清空历史记录'。",
   initialTurns: makeTextHistory([
     { user: "你好", assistant: "你好！有什么可以帮你的？" },
@@ -416,33 +513,33 @@ export const compactEmptyResponseCase: TestCase = {
   compactOptions: { enabled: true, maxTurns: 1 },
   assertions: [
     assertFirstSnapshotIsCompact("warmup 先发 compact fork"),
-    assertCompactCount("无标签重试次数", 4, 4),
+    assertCompactCount("无标签尝试次数", 3, 3),
   ],
 };
 
 /**
  * compact fork 请求返回空字符串的例子。
- * 启用重试后每次都空返回，3 次二分缩减历史后仍失败。
+ * full、mask、trim 三档均空返回后失败（历史没有摘要时 handoff 档自动跳过）。
  */
 export const compactNoContentCase: TestCase = {
   id: "compact-no-content",
-  name: "compact 无返回内容（重试 3 次后失败）",
+  name: "compact 可用策略均无返回内容",
   group: "Compact",
-  description: "compact fork 每次直接返回空字符串，触发场景A重试（二分缩减历史轮数：8→4→2→1），3 次重试后仍失败，WarmupIter 变为 error 态，触发 turn:error。",
-  expectedBehavior: "发送消息后，WarmupIter 显示'启动中...'，compact fork 4 次均空返回（初次 + 3 次重试），content 更新显示重试进度，最终 WarmupIter 变为 error 态，底部显示错误'上下文压缩失败，请重试或者点击上方清空历史记录'。",
+  description: "compact fork 每次直接返回空字符串，full、mask、trim 三档均失败（历史没有摘要时 handoff 档自动跳过），WarmupIter 变为 error 态，触发 turn:error。",
+  expectedBehavior: "发送消息后，WarmupIter 显示'启动中...'，compact fork 三次均空返回，content 更新显示重试进度，最终 WarmupIter 变为 error 态，底部显示错误'上下文压缩失败，请重试或者点击上方清空历史记录'。",
   initialTurns: COMPACT_RETRY_HISTORY,
   request: makeCompactNoContentRequest(),
   compactOptions: { enabled: true, maxTurns: 1 },
   assertions: [
     assertFirstSnapshotIsCompact("warmup 先发 compact fork"),
-    assertCompactCount("空返回二分重试次数", 4, 4),
+    assertCompactCount("空返回策略尝试次数", 3, 3),
     {
-      name: "二分历史轮次 8/4/2/1",
+      name: "各档历史轮次 8/8/8",
       run: ({ snapshots }) => {
         const compactSnapshots = getCompactSnapshots(snapshots);
-        if (compactSnapshots.length < 4) return null;
+        if (compactSnapshots.length < 3) return null;
         const counts = compactSnapshots.map((s) => countHistoryUsers(s, "历史消息 "));
-        const pass = JSON.stringify(counts) === JSON.stringify([8, 4, 2, 1]);
+        const pass = JSON.stringify(counts) === JSON.stringify([8, 8, 8]);
         return {
           pass,
           message: `实际历史轮次：${counts.join("/")}`,
@@ -734,13 +831,13 @@ export const compactInfiniteCase: TestCase = {
 
 /**
  * compact 前两次接口报错，第三次成功（场景A 重试后成功）。
- * 模拟 token 超限后 compact fork 二分缩减历史最终成功的场景。
+ * 模拟 compact fork 按策略重试后最终成功的场景。
  */
 export const compactRetrySuccessErrorCase: TestCase = {
   id: "compact-retry-success-error",
   name: "compact 接口报错 → 重试后成功",
   group: "Compact",
-  description: "compact fork 前 2 次请求报错，第 3 次缩小上下文后成功返回摘要。WarmupIter content 会更新重试进度。",
+  description: "compact fork 前 2 次请求报错，第 3 次按阈值处理历史后成功返回摘要。WarmupIter content 会更新重试进度。",
   expectedBehavior: "WarmupIter 显示'启动中...'后两次更新为'正在尝试其他策略进行压缩，第 N 次重试…'，第 3 次成功后变为 success，主 Agent 正常回复。",
   initialTurns: makeTextHistoryWithUsage([
     { user: "开始分析项目", assistant: "好的。", usage: { promptTokens: 10000, completionTokens: 200 } },
@@ -779,41 +876,158 @@ export const compactRetrySuccessTagCase: TestCase = {
   ],
 };
 
-/**
- * compact 全量失败后缩小，缩小成功后继续向右扩大，最终写入最大成功范围。
- * 4 条历史：第 1 次全量失败，第 2 次半量成功，第 3 次扩大到 3/4 成功。
- */
-export const compactBinaryExpandSuccessCase: TestCase = {
-  id: "compact-binary-expand-success",
-  name: "compact 二分扩大成功范围",
+/** 前两种 compact 策略失败，阈值截取策略成功。 */
+export const compactThresholdSuccessCase: TestCase = {
+  id: "compact-threshold-success",
+  name: "compact 阈值截取策略成功",
   group: "Compact",
-  description: "compact fork 按实际历史轮次数判断：4 轮全量失败，2 轮成功，随后扩大到 3 轮成功，用于验证不会在半量成功后立即停止。",
-  expectedBehavior: "Inspector 中 compact fork 应出现 3 次请求，历史用户消息数依次为 4、2、3；最终 compact 内容写入第 3 次的最大成功结果，主 Agent 正常回复。",
+  description: "直接压缩和 mask 失败后，阈值截取策略成功。",
+  expectedBehavior: "依次执行三次 compact 请求，第三次成功后主 Agent 继续。",
   initialTurns: makeTextHistoryWithUsage([
     { user: "历史 1", assistant: "回复 1", usage: { promptTokens: 50000, completionTokens: 1000 } },
     { user: "历史 2", assistant: "回复 2", usage: { promptTokens: 80000, completionTokens: 1000 } },
     { user: "历史 3", assistant: "回复 3", usage: { promptTokens: 120000, completionTokens: 1000 } },
     { user: "历史 4", assistant: "回复 4", usage: { promptTokens: 170000, completionTokens: 1000 } },
   ]),
-  request: makeCompactBinaryExpandSuccessRequest(),
+  request: makeCompactThresholdSuccessRequest(),
   compactOptions: { enabled: true, contextWindow: 200_000 },
   assertions: [
     assertFirstSnapshotIsCompact("warmup 先发 compact fork"),
-    assertCompactCount("二分扩大 compact 次数", 3, 4),
-    {
-      name: "二分路径 4/2/3",
+    assertCompactCount("full、mask、trim 依次尝试", 3, 4),
+  ],
+};
+
+// 首次请求失败时才估算历史；大文本放在 thinking 中，避免占满聊天正文。
+function makeOversizedRequest(compactFailures: number): TestCase["request"] {
+  let compactAttempts = 0;
+  return async (params) => {
+    const messages = params.messages ?? [];
+    if (isCompactRequest(messages)) {
+      compactAttempts++;
+      await new Promise(r => setTimeout(r, 300));
+      if (compactAttempts <= compactFailures) {
+        params.emits.error(new Error("模拟 compact 请求失败"));
+      } else {
+        params.emits.write("<compact>异常历史已压缩，保留最近的上下文。</compact>");
+        params.emits.complete("");
+      }
+      return;
+    }
+    if (JSON.stringify(messages).includes("异常历史已压缩")) {
+      params.emits.write("压缩后已重新请求，处理完成。");
+      params.emits.complete("");
+    } else {
+      compactAttempts = 0;
+      params.emits.error(new Error("模拟首次请求失败"));
+    }
+  };
+}
+
+/** 兜底压缩第二档的实际内容；mask 成功后不再有第二档。 */
+type OversizedSecondCompact = "none" | "handoff" | "trim";
+
+function oversizedAssertions(expectedCompacts: number, second: OversizedSecondCompact): TestCaseAssertion[] {
+  const secondCompacts: Record<Exclude<OversizedSecondCompact, "none">, TestCaseAssertion> = {
+    handoff: {
+      name: "handoff 用摘要替换每一轮历史",
       run: ({ snapshots }) => {
-        const compactSnapshots = getCompactSnapshots(snapshots);
-        if (compactSnapshots.length < 3) return null;
-        const counts = compactSnapshots.map((s) => countHistoryUsers(s, "历史 "));
-        const pass = JSON.stringify(counts) === JSON.stringify([4, 2, 3]);
-        return {
-          pass,
-          message: `实际历史轮次：${counts.join("/")}`,
-        };
+        const snapshot = getCompactSnapshots(snapshots)[1];
+        if (!snapshot) return null;
+        const messages = JSON.stringify(snapshot.params.messages);
+        const replaced = [1, 2, 3].map(index => messages.includes(oversizedHandoffSummary(index)));
+        const kept = [1, 2, 3].map(index => messages.includes(oversizedHead(index)));
+        const pass = replaced.every(Boolean) && !kept.some(Boolean);
+        return { pass, message: pass ? "三轮均已替换为摘要" : `摘要=${replaced.join("/")}, 原文=${kept.join("/")}` };
       },
     },
-  ],
+    trim: {
+      name: "截取最旧 turn，保留最近 turn",
+      run: ({ snapshots }) => {
+        const snapshot = getCompactSnapshots(snapshots)[1];
+        if (!snapshot) return null;
+        const messages = JSON.stringify(snapshot.params.messages);
+        const pass = !messages.includes(oversizedHead(1)) && messages.includes(oversizedHead(3));
+        return { pass, message: pass ? "已移除最旧历史，保留最近历史" : "历史截取结果不符合预期" };
+      },
+    },
+  };
+  return [
+    {
+      name: "首轮请求失败后才触发压缩",
+      run: ({ snapshots }) => {
+        if (snapshots.length < 2) return null;
+        const pass = !isCompactSnapshot(snapshots[0]) && isCompactSnapshot(snapshots[1]);
+        return { pass, message: pass ? "主请求 → compact" : "请求顺序不符合预期" };
+      },
+    },
+    assertCompactCount("compact 请求次数", expectedCompacts, expectedCompacts + 1),
+    {
+      name: "首个 compact 使用 mask",
+      run: ({ snapshots }) => {
+        const snapshot = getCompactSnapshots(snapshots)[0];
+        if (!snapshot) return null;
+        const pass = !JSON.stringify(snapshot.params.messages).includes(OVERSIZED_TOOL_MARKER);
+        return { pass, message: pass ? "工具结果已遮蔽" : "工具结果未遮蔽" };
+      },
+    },
+    ...(second === "none" ? [] : [secondCompacts[second]]),
+  ];
+}
+
+export const compactOversizedMaskCase: TestCase = {
+  id: "compact-oversized-mask",
+  name: "首轮失败 + 超大历史：mask 成功",
+  group: "Compact",
+  description: "预设约 615K token 的历史；首次主请求模拟失败后，估算历史并从 mask 策略开始压缩。",
+  expectedBehavior: "Inspector 依次显示失败的主请求、mask compact、重试主请求；WarmupIter 成功，自动断言显示工具结果已遮蔽。",
+  initialTurns: oversizedHistory,
+  request: makeOversizedRequest(0),
+  compactOptions: { enabled: true, maxTurns: 100 },
+  maskOptions: { maxTurns: 0 },
+  agentOptions: { retry: { maxRetries: 0 } },
+  assertions: oversizedAssertions(1, "none"),
+};
+
+export const compactOversizedHandoffCase: TestCase = {
+  id: "compact-oversized-handoff",
+  name: "首轮失败 + 超大历史：handoff 成功",
+  group: "Compact",
+  description: "预设约 615K token 历史，三轮都带 handoff 摘要；首次主请求和 mask compact 分别失败，第三档 handoff 把三轮全部替换为摘要后压缩成功。",
+  expectedBehavior: "Inspector 依次显示主请求、mask compact、handoff compact、重试主请求；第二次 compact 含三条摘要、不再包含任何一轮的原文。",
+  initialTurns: oversizedHandoffHistory,
+  request: makeOversizedRequest(1),
+  compactOptions: { enabled: true, maxTurns: 100 },
+  maskOptions: { maxTurns: 0 },
+  agentOptions: { retry: { maxRetries: 0 } },
+  assertions: oversizedAssertions(2, "handoff"),
+};
+
+export const compactOversizedTrimCase: TestCase = {
+  id: "compact-oversized-trim",
+  name: "首轮失败 + 超大历史：裁剪成功",
+  group: "Compact",
+  description: "预设约 615K token 历史且没有可用的 handoff 摘要，首次主请求和 mask compact 分别失败，接着按 400K 预算裁剪历史并压缩。",
+  expectedBehavior: "Inspector 依次显示主请求、mask compact、裁剪 compact、重试主请求；第二次 compact 移除最旧 turn，保留最近 turn。",
+  initialTurns: oversizedHistory,
+  request: makeOversizedRequest(1),
+  compactOptions: { enabled: true, maxTurns: 100 },
+  maskOptions: { maxTurns: 0 },
+  agentOptions: { retry: { maxRetries: 0 } },
+  assertions: oversizedAssertions(2, "trim"),
+};
+
+export const compactOversizedFailureCase: TestCase = {
+  id: "compact-oversized-failure",
+  name: "首轮失败 + 超大历史：压缩失败",
+  group: "Compact",
+  description: "首次主请求失败后，mask 和裁剪两次 compact 都失败（历史没有摘要，handoff 档自动跳过）。",
+  expectedBehavior: "WarmupIter 显示失败，保留最初的主请求错误；Inspector 显示两次 compact，没有重试主请求。",
+  initialTurns: oversizedHistory,
+  request: makeOversizedRequest(2),
+  compactOptions: { enabled: true, maxTurns: 100 },
+  maskOptions: { maxTurns: 0 },
+  agentOptions: { retry: { maxRetries: 0 } },
+  assertions: oversizedAssertions(2, "trim"),
 };
 
 // ─── 中途压缩报错并恢复 ──────────────────────────────────────────────────────
@@ -949,8 +1163,8 @@ function makeCompactRetrySuccessTagRequest(): TestCase["request"] {
   };
 }
 
-/** compact 根据实际历史轮次数决定失败/成功，用于验证二分收缩和成功后扩大范围 */
-function makeCompactBinaryExpandSuccessRequest(): TestCase["request"] {
+/** full 和 mask 失败后，阈值截取（trim）策略成功。 */
+function makeCompactThresholdSuccessRequest(): TestCase["request"] {
   let compactAttempt = 0;
   return async (params: any) => {
     const msgs = params.messages ?? [];
@@ -964,7 +1178,7 @@ function makeCompactBinaryExpandSuccessRequest(): TestCase["request"] {
         m.content.startsWith("历史 ")
       ).length;
       await new Promise(r => setTimeout(r, 800));
-      if (historyUserCount >= 4) {
+      if (compactAttempt <= 2) {
         params.emits.error?.(new Error(`compact history count ${historyUserCount} failed: context too large`));
         return;
       }
@@ -972,7 +1186,7 @@ function makeCompactBinaryExpandSuccessRequest(): TestCase["request"] {
       const compact = `<compact>
 compact 第 ${compactAttempt} 次成功。
 本次 compact fork 看到 ${historyUserCount} 条历史用户消息。
-预期路径为 4 条失败、2 条成功、3 条成功。
+full 和 mask 失败后，阈值策略成功。
 </compact>`;
       for (const chunk of compact.match(/.{1,20}/g) ?? []) {
         await new Promise(r => setTimeout(r, 25));
@@ -984,7 +1198,7 @@ compact 第 ${compactAttempt} 次成功。
     }
 
     await new Promise(r => setTimeout(r, 300));
-    const reply = "compact 二分扩大测试完成后的正常回复。";
+    const reply = "compact 阈值策略测试完成后的正常回复。";
     for (const chunk of reply.match(/.{1,8}/g) ?? []) {
       await new Promise(r => setTimeout(r, 30));
       params.emits.write(chunk);

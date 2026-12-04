@@ -32,7 +32,7 @@ test('restores the compact boundary and later messages when history supports pag
   let messages;
   let compactMessages;
   const agent = new Agent({
-    key: 'reload', history, summary: false, compact: { enabled: false }, handoff: false, mask: false,
+    key: 'reload', history, summary: false, compact: { enabled: false }, mask: false,
     request: async ({ messages: input, emits, aiRole }) => {
       if (aiRole === 'flash') compactMessages = structuredClone(input);
       else messages = structuredClone(input);
@@ -69,7 +69,7 @@ test('falls back to full history when the compact cursor cannot be found', async
   };
   let messages;
   const agent = new Agent({
-    key: 'missing-cursor', history, summary: false, compact: { enabled: false }, handoff: false, mask: false,
+    key: 'missing-cursor', history, summary: false, compact: { enabled: false }, mask: false,
     request: async ({ messages: input, emits }) => { messages = structuredClone(input); emits.write('done'); emits.complete(); },
   });
   await agent.requestAI({ message: 'current' });
@@ -100,7 +100,7 @@ for (const hasCompact of [false, true]) {
       };
       let messages;
       const agent = new Agent({
-        key: 'visibility', history, summary: false, compact: { enabled: false }, handoff: false, mask: false,
+        key: 'visibility', history, summary: false, compact: { enabled: false }, mask: false,
         request: async ({ messages: input, emits }) => { messages = structuredClone(input); emits.write('done'); emits.complete(); },
       });
       await agent.requestAI({ message: 'current' });
@@ -130,7 +130,7 @@ test('a compact boundary at the first turn falls back without losing later histo
     append: async () => {}, update: async () => {}, clear: async () => {}, saveCompact: async () => {},
   };
   let messages;
-  const agent = new Agent({ key: 'first-boundary', history, summary: false, handoff: false, mask: false, compact: { enabled: false },
+  const agent = new Agent({ key: 'first-boundary', history, summary: false, mask: false, compact: { enabled: false },
     request: async ({ messages: input, emits }) => { messages = structuredClone(input); emits.write('done'); emits.complete(); },
   });
   await agent.requestAI({ message: 'current' });
@@ -159,7 +159,7 @@ test('separate agent instances recover the turns created after compact', async (
     clear: async () => {}, saveCompact: async () => {},
   };
   const requests = [];
-  const createAgent = () => new Agent({ key: 'session', history: { ...history }, summary: false, compact: { enabled: false }, handoff: false, mask: false,
+  const createAgent = () => new Agent({ key: 'session', history: { ...history }, summary: false, compact: { enabled: false }, mask: false,
     request: async ({ messages, emits }) => { requests.push(structuredClone(messages)); emits.write('answer'); emits.complete(); },
   });
   await createAgent().requestAI({ message: 'first new turn' });
@@ -246,7 +246,7 @@ test('prepends older pages to shared history while preserving the compacted mode
   let messages;
   let requestRole;
   const agent = new Agent({
-    key: 'older-pages', history, summary: false, compact: { enabled: false }, handoff: false,
+    key: 'older-pages', history, summary: false, compact: { enabled: false },
     mask: { maxTurns: 2, maxAgeMinutes: Infinity },
     request: async ({ messages: input, aiRole, emits }) => {
       messages = structuredClone(input);

@@ -45,7 +45,7 @@ test('mask age decision stays fixed across iterations and refreshes for the next
     let calls = 0;
     const requests = [];
     const agent = new Agent({
-      summary: false, compact: { enabled: false }, handoff: false,
+      summary: false, compact: { enabled: false },
       mask: { maxTurns: Infinity, maxAgeMinutes: 1 },
       getAttachmentContextMessages: () => [{ key: 'project', content: 'PROJECT' }],
       request: async ({ messages, emits }) => {
@@ -81,7 +81,7 @@ test('retry recalculates mask using the current time without persisting its deci
     let calls = 0;
     const requests = [];
     const agent = new Agent({
-      summary: false, compact: { enabled: false }, handoff: false,
+      summary: false, compact: { enabled: false },
       mask: { maxTurns: Infinity, maxAgeMinutes: 1 }, retry: { maxRetries: 0 },
       getAttachmentContextMessages: () => [{ key: 'project', content: 'PROJECT' }],
       request: async ({ messages, emits }) => {
@@ -117,7 +117,7 @@ for (const caseName of ['maskByTurnsCase', 'maskByAgeCase']) {
     };
     const snapshots = [];
     const agent = new Agent({
-      key: caseName, history, summary: false, handoff: false, compact: { enabled: false }, mask: testCase.maskOptions,
+      key: caseName, history, summary: false, compact: { enabled: false }, mask: testCase.maskOptions,
       request: async (params) => {
         snapshots.push({ params: { messages: structuredClone(params.messages) } });
         await testCase.request(params);
@@ -136,7 +136,7 @@ for (const caseName of ['maskByTurnsCase', 'maskByAgeCase']) {
   });
 }
 
-for (const caseName of ['maskToolHistoryCase', 'handoffDisabledCase', 'handoffWithMaskCase']) {
+for (const caseName of ['maskToolHistoryCase']) {
   test(`playground ${caseName} produces its expected messages`, async () => {
     const testCase = fixtures[caseName];
     const initialTurns = structuredClone(testCase.initialTurns);
@@ -148,7 +148,6 @@ for (const caseName of ['maskToolHistoryCase', 'handoffDisabledCase', 'handoffWi
     const agent = new Agent({
       key: caseName, history, summary: false, compact: { enabled: false },
       ...(testCase.maskOptions ? { mask: testCase.maskOptions } : {}),
-      ...(testCase.handoffOptions ? { handoff: testCase.handoffOptions } : {}),
       request: async (params) => {
         snapshots.push({ params: { messages: structuredClone(params.messages) } });
         await testCase.request(params);

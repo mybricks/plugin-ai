@@ -1,7 +1,7 @@
 export function createAgentHarness(Agent, { items = () => [{ key: 'context', content: 'CONTEXT' }], ...options } = {}) {
   const requests = [];
   const agent = new Agent({
-    summary: false, compact: { enabled: false }, handoff: false, mask: false,
+    summary: false, compact: { enabled: false }, mask: false,
     ...options,
     getAttachmentContextMessages: items,
     request: async ({ messages, emits }) => {

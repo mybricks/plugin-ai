@@ -45,7 +45,8 @@ const names = [
   'compactWarmupByUsageCase', 'compactFirstTurnUsageNoCompactCase',
   'compactErrorCase', 'compactEmptyResponseCase', 'compactNoContentCase',
   'compactInfiniteCase', 'compactRetrySuccessErrorCase', 'compactRetrySuccessTagCase',
-  'compactBinaryExpandSuccessCase',
+  'compactThresholdSuccessCase',
+  'compactOversizedMaskCase', 'compactOversizedHandoffCase', 'compactOversizedTrimCase', 'compactOversizedFailureCase',
 ];
 
 for (const name of names) {
@@ -65,7 +66,6 @@ for (const name of names) {
     let agent;
     agent = new Agent({
       key: testCase.id, history, summary: false, compact: testCase.compactOptions,
-      ...(testCase.handoffOptions ? { handoff: testCase.handoffOptions } : {}),
       ...(testCase.maskOptions ? { mask: testCase.maskOptions } : {}),
       retry: { maxRetries: 0 },
       tools: [{ name: 'write_file', description: 'write file', execute: async () => ({ output: 'ok' }) }],
@@ -78,7 +78,11 @@ for (const name of names) {
     let resolveSettled;
     const settled = new Promise(resolve => { resolveSettled = resolve; });
     agent.events.on('turn:settled', resolveSettled);
-    await agent.requestAI({ message: 'run case' });
+    if (name === 'compactOversizedFailureCase') {
+      await assert.rejects(agent.requestAI({ message: 'run case' }), /模拟首次请求失败/);
+    } else {
+      await agent.requestAI({ message: 'run case' });
+    }
     const turn = agent.getTurns().at(-1);
     if (turn.status === 'success') {
       let timeout;
@@ -86,7 +90,10 @@ for (const name of names) {
         await Promise.race([settled, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('turn did not settle')), 3000); })]);
       } finally { clearTimeout(timeout); }
     }
-    if (['compactErrorCase', 'compactEmptyResponseCase', 'compactNoContentCase'].includes(name)) {
+    if (name === 'compactOversizedFailureCase') {
+      assert.equal(turn.status, 'error');
+      assert.equal(turn.errorCode, 'MODEL_ERROR');
+    } else if (['compactErrorCase', 'compactEmptyResponseCase', 'compactNoContentCase'].includes(name)) {
       assert.equal(turn.status, 'error');
       assert.equal(turn.errorCode, 'CONTEXT_COMPACTION_FAILED');
     } else if (name === 'compactInfiniteCase') {

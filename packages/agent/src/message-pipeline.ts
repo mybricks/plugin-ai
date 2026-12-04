@@ -19,7 +19,7 @@ interface ComposedMessages {
   current: Message[];
 }
 
-interface RequestMessagesInput {
+export interface RequestMessagesInput {
   options: AgentOptions;
   snapshot: TurnMessageSnapshot;
   compactRecord?: CompactRecord | null;

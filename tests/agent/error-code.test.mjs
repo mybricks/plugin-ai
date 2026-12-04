@@ -10,7 +10,7 @@ for (const [name, failure, expected] of [
 ]) {
   test(`${name} is exposed on event and persisted turn`, async () => {
     const agent = new Agent({
-      summary: false, compact: { enabled: false }, handoff: false,
+      summary: false, compact: { enabled: false },
       retry: { maxRetries: 0 },
       request: async () => { throw failure; },
     });

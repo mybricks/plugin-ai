@@ -47,8 +47,6 @@ import { senderQueueCase } from "./sender-queue";
 import { taskVerifySenderBlockCase } from "./task-verify-sender-block";
 import { taskVerifyHandoffNoCriteriaCase } from "./task-verify-handoff-no-criteria";
 import {
-  handoffDisabledCase,
-  handoffWithMaskCase,
   maskByTurnsCase,
   maskByAgeCase,
   maskToolHistoryCase,
@@ -81,7 +79,11 @@ import {
   compactInfiniteCase,
   compactRetrySuccessErrorCase,
   compactRetrySuccessTagCase,
-  compactBinaryExpandSuccessCase,
+  compactThresholdSuccessCase,
+  compactOversizedMaskCase,
+  compactOversizedHandoffCase,
+  compactOversizedTrimCase,
+  compactOversizedFailureCase,
   compactMidTurnErrorRetryCase,
 } from "./compact";
 import { markdownRichCase, userMessageWithLinksCase, userMessageWithTenImagesCase, oversizedUserMessageWithTenImagesCase, assistantMessageWithMarkdownImageCase, streamingMarkdownCase, toolThenEmptyContentCase, assistantMessageWithLinksCase, assistantMessageLinkOpenCase } from "./ui-render";
@@ -269,8 +271,6 @@ export const ALL_CASES: TestCase[] = [
   maskByTurnsCase,
   maskByAgeCase,
   maskToolHistoryCase,
-  handoffDisabledCase,
-  handoffWithMaskCase,
   // 异常检测
   doomLoopCase,
   doomLoopThreshold5Case,
@@ -289,7 +289,11 @@ export const ALL_CASES: TestCase[] = [
   compactInfiniteCase,
   compactRetrySuccessErrorCase,
   compactRetrySuccessTagCase,
-  compactBinaryExpandSuccessCase,
+  compactThresholdSuccessCase,
+  compactOversizedMaskCase,
+  compactOversizedHandoffCase,
+  compactOversizedTrimCase,
+  compactOversizedFailureCase,
   // Summary
   summaryEmptyResponseCase,
   // WebFetch

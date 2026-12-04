@@ -26,15 +26,6 @@ test('masked historical context is sent again', async () => {
   assert.equal(requests[1].at(-2).content, 'CONTEXT');
 });
 
-test('handoff replaces historical context and causes it to be sent again', async () => {
-  const { agent, requests } = makeAgent({ handoff: { enabled: true } });
-  await agent.requestAI({ message: 'first' });
-  agent.getTurns()[0].handoff = 'summary';
-  await agent.requestAI({ message: 'second' });
-  assert.equal(count(requests[1], 'CONTEXT'), 1);
-  assert.equal(requests[1].at(-2).content, 'CONTEXT');
-});
-
 test('mask maps history correctly when hook adds a user message', async () => {
   const { agent, requests } = makeAgent({ mask: { maxTurns: 0 }, hooks: { beforeRequest: () => ({ additionalMessages: [{ role: 'user', content: 'hook' }] }) } });
   await agent.requestAI({ message: 'first' });
@@ -111,7 +102,7 @@ test('retry keeps previously sent context content while regenerating unsent cand
   let generated = 0;
   const requests = [];
   const agent = new Agent({
-    summary: false, compact: { enabled: false }, handoff: false, mask: false,
+    summary: false, compact: { enabled: false }, mask: false,
     retry: { maxRetries: 0 },
     getAttachmentContextMessages: () => [{ key: 'project', content: ++generated === 1 ? 'ORIGINAL' : 'CHANGED' }],
     request: async ({ messages, emits }) => {

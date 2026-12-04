@@ -37,7 +37,7 @@ test('recomputes context on every iteration after a compact boundary changes', a
   let agent;
   let hookCalls = 0;
   agent = new Agent({
-    summary: false, compact: { enabled: false }, mask: false, handoff: false,
+    summary: false, compact: { enabled: false }, mask: false,
     getAttachmentContextMessages: () => [{ key: 'context', content: 'CONTEXT' }],
     hooks: { beforeRequest: () => {
       if (++hookCalls === 3) agent.compactRecord = { upToTurnId: agent.getTurns()[0].id, content: 'summary' };
@@ -86,7 +86,7 @@ test('real compact between iterations reuses the turn candidate after the old co
   };
   const agent = new Agent({
     key: 'compact-between-iterations', history,
-    summary: false, handoff: false, mask: false,
+    summary: false, mask: false,
     compact: { enabled: true, contextWindow: 34000, maxTurns: 100 },
     getStableContextMessages: ({ includeSandboxContext = true } = {}) => [
       { role: 'user', content: 'STABLE RULES' },
@@ -165,7 +165,7 @@ test('playground compact-mid-turn-error-retry completes compact and resumes afte
     saveCompact: async (_key, record) => { compactRecord = structuredClone(record); },
   };
   const agent = new Agent({
-    key: 'compact-mid-turn-case', history, summary: false, handoff: false, mask: false,
+    key: 'compact-mid-turn-case', history, summary: false, mask: false,
     compact: testCase.compactOptions, retry: { ...testCase.agentOptions.retry, baseDelayMs: 0, maxDelayMs: 0 },
     tools: [{ name: 'write_file', description: 'write file', execute: async () => ({ output: 'ok' }) }],
     request: async params => {
@@ -193,7 +193,7 @@ test('mid-turn compact re-injects the turn-start project snapshot even after a t
   let candidateCalls = 0;
   let mainCalls = 0;
   const agent = new Agent({
-    summary: false, handoff: false, mask: false,
+    summary: false, mask: false,
     compact: { enabled: true, contextWindow: 34000, maxTurns: 100 },
     getAttachmentContextMessages: () => {
       candidateCalls++;

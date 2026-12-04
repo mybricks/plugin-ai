@@ -31,8 +31,10 @@ import type {
 } from "./types";
 import { createToolUIChannel, type ToolUIChannel } from "./tool-ui";
 import { attachmentContextToText, getTurnAttachmentContext, getLLMIterations, hasNoToolCalls, serializeToolCallArgumentsFromIter, serializeToolCallArgumentsFromLLMResult } from "./types";
-import { buildRequestMessages } from "./message-pipeline";
+import { buildRequestMessages, type RequestMessagesInput } from "./message-pipeline";
 import { computeMaskedTurnIds, type MaskOptions } from "./mask";
+import { estimateVisibleHistory } from "./token-estimation";
+import { runCompactPipeline, type CompactStrategy } from "./compact-pipeline";
 import { wrapRequestWithRetry, type RetryOptions } from "./retry";
 import { CALL_SUB_AGENT_TOOL_NAME } from "./sub-agent";
 import { getTurnMode } from "./utils/core";
@@ -68,11 +70,17 @@ export type { HistoryManagerSnapshot, HistoryStatus, HistoryLoadResult } from ".
 
 // ─── 默认配置常量 ────────────────────────────────────────────────────────────
 /** 默认上下文窗口大小（token 数） */
-const DEFAULT_CONTEXT_WINDOW = 200_000;
+const DEFAULT_CONTEXT_WINDOW = 253_000;
 /** 预留给模型输出的 token 数 */
 const COMPACT_RESERVE_OUTPUT = 20_000;
 /** 缓冲区大小（防止精确边界触发） */
 const COMPACT_BUFFER = 13_000;
+/** 首次请求失败后，可见历史超过此估算值时尝试异常历史兜底压缩。 */
+const ABNORMAL_HISTORY_TOKEN_THRESHOLD = 600_000;
+/** 阈值截取策略允许的历史 token 估算上限。 */
+const COMPACT_HISTORY_TOKEN_BUDGET = 400_000;
+const DEFAULT_COMPACT_STRATEGIES: ReadonlySet<CompactStrategy> = new Set(["full", "mask", "handoff", "trim"]);
+const ABNORMAL_HISTORY_COMPACT_STRATEGIES: ReadonlySet<CompactStrategy> = new Set(["mask", "handoff", "trim"]);
 /** 默认重试配置 */
 const DEFAULT_RETRY: RetryOptions = {
   maxRetries: 3,
@@ -583,7 +591,7 @@ export class Agent {
     const source = this._getCompactSourceTurns();
     const boundary = source.findIndex(turn => turn.id === this.compactRecord?.upToTurnId);
     if (source.length <= boundary + 1) return null;
-    const ok = await this._runAutoCompact(source[source.length - 1], signal, true, undefined, undefined, true);
+    const ok = await this._runAutoCompact(source[source.length - 1], signal, undefined, undefined, true);
     if (!ok) throw new Error(signal?.aborted ? "Manual compact aborted" : "Manual compact failed");
     return this.compactRecord;
   }
@@ -867,8 +875,17 @@ export class Agent {
 
         // 每次 LLM 请求之前判断是否需要 warmup（compact 等预处理）
         if (this._shouldAutoCompact() && !this._isAlreadyCompacted()) {
-          const warmupAborted = await this._runWarmup(turn, signal, persistMode);
-          if (warmupAborted) return;
+          const result = await this._runWarmup(turn, signal, persistMode, DEFAULT_COMPACT_STRATEGIES);
+          if (result === "stopped") return;
+          if (result === "failed") {
+            turn.endTime = Date.now();
+            turn.status = "error";
+            turn.errorCode = "CONTEXT_COMPACTION_FAILED";
+            await this._saveTurnRecord(turn, persistMode);
+            this.events.emit("turn:error", { error: new Error(turn.errorCode), errorCode: turn.errorCode });
+            this._onTurnEnd(turn);
+            return;
+          }
         }
 
         const llmIterations = getLLMIterations(turn.iterations);
@@ -892,13 +909,14 @@ export class Agent {
         }
 
         // 依次执行拼接、历史机制、优化、缓存标记和内部字段清理。
-        const { messages, attachmentContext } = buildRequestMessages({
+        const requestInput = {
           options: this.options,
           snapshot: messageSnapshot,
           compactRecord: this.compactRecord,
           params: formattedParams,
           tail,
-        });
+        };
+        let { messages, attachmentContext } = buildRequestMessages(requestInput);
         const activeCompactRecord = this.compactRecord;
         const compactRecordTrace = activeCompactRecord
           ? {
@@ -913,11 +931,10 @@ export class Agent {
 
         // 调用 LLM
         const stepMode = this.getMode();
-        let llmResult: LLMCallResult;
-        try {
-          llmResult = await callLLM(
+        let llmResult: LLMCallResult | undefined;
+        const callModel = (request: Message[]) => callLLM(
             this.options,
-            messages,
+            request,
             signal,
             { ...llmRequestRest, _step: step, turnId: turn?.id }, // 传递 step 用于 retry 事件，turnId 用于 SSE 请求头
             step,
@@ -928,15 +945,38 @@ export class Agent {
               this.events.emit("tool:args", { callId, name, delta, content, step, iterId: currentIterId });
             }
           );
+        try {
+          llmResult = await callModel(messages);
         } catch (e) {
-          turn.endTime = Date.now();
-          turn.status = "error";
-          turn.error = String((e as any)?.message ?? e);
-          turn.errorCode = "MODEL_ERROR";
-          await this._saveTurnRecord(turn, persistMode);
-          this.events.emit("turn:error", { error: e, errorCode: turn.errorCode });
-          this._onTurnEnd(turn);
-          throw e;
+          let failure: unknown = e;
+          if (this._shouldFallbackCompactAbnormalHistory({ step, turn, signal, requestInput })) {
+            const compactResult = await this._runWarmup(turn, signal, persistMode, ABNORMAL_HISTORY_COMPACT_STRATEGIES);
+            if (compactResult === "stopped") return;
+            if (compactResult === "success") {
+              // 使用新的摘要重建请求，在当前步骤重试一次，不重复执行 hook。
+              ({ messages, attachmentContext } = buildRequestMessages({ ...requestInput, compactRecord: this.compactRecord }));
+              const fallbackRecord = this.compactRecord;
+              if (fallbackRecord) trace.compactRecord = {
+                upToTurnId: fallbackRecord.upToTurnId,
+                inHistory: messageSnapshot.historyTurns.some(item => item.id === fallbackRecord.upToTurnId),
+              };
+              try {
+                llmResult = await callModel(messages);
+              } catch (retryError) {
+                failure = retryError;
+              }
+            }
+          }
+          if (!llmResult) {
+            turn.endTime = Date.now();
+            turn.status = "error";
+            turn.error = String((failure as any)?.message ?? failure);
+            turn.errorCode = "MODEL_ERROR";
+            await this._saveTurnRecord(turn, persistMode);
+            this.events.emit("turn:error", { error: failure, errorCode: turn.errorCode });
+            this._onTurnEnd(turn);
+            throw failure;
+          }
         }
 
         if (llmResult.aborted) {
@@ -1584,7 +1624,7 @@ export class Agent {
 
     let ok = false;
     try {
-      ok = await this._runAutoCompact(turn, undefined, false, undefined, onAttempt);
+      ok = await this._runAutoCompact(turn, undefined, undefined, onAttempt);
       return ok;
     } finally {
       effect.status = ok ? "success" : "error";
@@ -1851,18 +1891,31 @@ IMPORTANT: 不要调用工具！
   // ─── warmup ─────────────────────────────────────────────────────────────
 
   /**
+   * 首个请求失败时，判断是否需要对异常膨胀的可见历史做一次兜底压缩。
+   * 只在首个 step、尚未压缩、未被取消且 compact 开启时生效；
+   * 其余请求失败直接按模型错误处理，不做额外的 token 估算。
+   */
+  private _shouldFallbackCompactAbnormalHistory(input: {
+    step: number;
+    turn: TurnRecord;
+    signal: AbortSignal;
+    requestInput: RequestMessagesInput;
+  }): boolean {
+    if (input.step !== 1 || input.signal.aborted) return false;
+    if (input.turn.iterations.some(iter => "type" in iter && iter.operation === "context_compaction")) return false;
+    if (!this.options.compact || this.options.compact.enabled === false) return false;
+    return estimateVisibleHistory(input.requestInput) > ABNORMAL_HISTORY_TOKEN_THRESHOLD;
+  }
+
+  /**
    * warmup 阶段：在 iter 级 messages 构建之前执行预处理步骤。
    * 
    * 目前包含 compact 压缩，未来可扩展其他预处理步骤。
    * 所有步骤共享同一个 WarmupIter，错误在各步骤内部消化，不向外抛出。
    * 
-   * @returns true 表示用户取消，调用方应 return；false 表示继续主流程
+   * 压缩失败时返回结果，由调用方处理当前 turn 的失败。
    */
-  private async _runWarmup(turn: TurnRecord, signal: AbortSignal, persistMode: TurnPersistMode): Promise<boolean> {
-    // 判断是否需要执行任何 warmup 步骤
-    const needCompact = this._shouldAutoCompact() && !this._isAlreadyCompacted();
-    if (!needCompact) return false;
-
+  private async _runWarmup(turn: TurnRecord, signal: AbortSignal, persistMode: TurnPersistMode, strategies: ReadonlySet<CompactStrategy>): Promise<"success" | "failed" | "stopped"> {
     const warmupStartTime = Date.now();
     const warmupIterId = randomUUID();
     const warmupIter: WarmupIter = {
@@ -1886,31 +1939,31 @@ IMPORTANT: 不要调用工具！
     turn.effects = turn.effects ? [...turn.effects, compactEffect] : [compactEffect];
 
     // ── compact 步骤（错误内部消化）
-    if (needCompact) {
-      const onRetry = (attempt: number) => {
-        warmupIter.retryCount = attempt;
-        this.events.emit("warmup:content", { retryCount: attempt });
-      };
-      const onAttempt = (subTurn: TurnRecord) => {
-        compactEffect.turns = compactEffect.turns ? [...compactEffect.turns, subTurn] : [subTurn];
-      };
-      const compactOk = await this._runAutoCompact(turn, signal, true, onRetry, onAttempt);
-      if (!compactOk && !signal.aborted) {
-        // compact 重试全部失败，以 error 终止本轮 turn
-        warmupIter.status = "error";
-        warmupIter.errorCode = "CONTEXT_COMPACTION_FAILED";
-        warmupIter.endTime = Date.now();
-        compactEffect.status = "error";
-        compactEffect.endTime = warmupIter.endTime;
-        this.events.emit("warmup:complete", { status: "error", errorCode: warmupIter.errorCode, endTime: warmupIter.endTime, iterId: warmupIterId });
-        turn.endTime = warmupIter.endTime;
-        turn.status = "error";
-        turn.errorCode = warmupIter.errorCode;
-        await this._saveTurnRecord(turn, persistMode);
-        this.events.emit("turn:error", { error: new Error(turn.errorCode), errorCode: turn.errorCode });
-        this._onTurnEnd(turn);
-        return true;
-      }
+    const onRetry = (attempt: number) => {
+      warmupIter.retryCount = attempt;
+      this.events.emit("warmup:content", { retryCount: attempt });
+    };
+    const onAttempt = (subTurn: TurnRecord) => {
+      compactEffect.turns = compactEffect.turns ? [...compactEffect.turns, subTurn] : [subTurn];
+    };
+    let compactOk = false;
+    let compactError: unknown;
+    try {
+      compactOk = await this._runAutoCompact(turn, signal, onRetry, onAttempt, false, strategies);
+    } catch (error) {
+      compactError = error;
+      console.warn("[Agent] autoCompact failed:", error);
+    }
+    if (!compactOk && !signal.aborted) {
+      // compact 全部策略失败，记录结果并交由调用方处理；保留原始异常供排查。
+      if (compactError) turn.error = String((compactError as any)?.message ?? compactError);
+      warmupIter.status = "error";
+      warmupIter.errorCode = "CONTEXT_COMPACTION_FAILED";
+      warmupIter.endTime = Date.now();
+      compactEffect.status = "error";
+      compactEffect.endTime = warmupIter.endTime;
+      this.events.emit("warmup:complete", { status: "error", errorCode: warmupIter.errorCode, endTime: warmupIter.endTime, iterId: warmupIterId });
+      return "failed";
     }
 
     // 统一处理取消
@@ -1926,7 +1979,7 @@ IMPORTANT: 不要调用工具！
       await this._saveTurnRecord(turn, persistMode);
       this.events.emit("turn:abort", {});
       this._onTurnEnd(turn);
-      return true;
+      return "stopped";
     }
 
     // ── 未来可在此添加更多 warmup 步骤 ──
@@ -1938,7 +1991,7 @@ IMPORTANT: 不要调用工具！
     compactEffect.status = "success";
     compactEffect.endTime = warmupEndTime;
     this.events.emit("warmup:complete", { status: "success", endTime: warmupIter.endTime, iterId: warmupIterId });
-    return false;
+    return "success";
   }
 
   // ─── autoCompact ─────────────────────────────────────────────────────────
@@ -2037,16 +2090,15 @@ IMPORTANT: 不要调用工具！
    *
    * @param turn           - 触发 compact 的父 turn；compact 固定走 flash 路由
    * @param signal         - AbortSignal，用于监听用户取消操作
-   * @param enableRetry    - 是否启用重试（前置 warmup 时传 true；后置 fire-and-forget 传 false）
-   * @param onRetry        - 重试时的回调，用于更新 warmup content（仅 enableRetry=true 时有意义）
+   * @param onRetry        - 切换策略时的回调，用于更新 warmup content
    */
   private async _runAutoCompact(
     turn: TurnRecord,
     signal?: AbortSignal,
-    enableRetry = false,
     onRetry?: (attempt: number) => void,
     onAttempt?: (subTurn: TurnRecord) => void,
     requirePersistence = false,
+    strategies: ReadonlySet<CompactStrategy> = DEFAULT_COMPACT_STRATEGIES,
   ): Promise<boolean> {
     const COMPACT_PROMPT =
       "你的任务是创建一份详细的对话总结，重点关注用户的明确请求和你之前的操作。这份总结应全面涵盖技术细节、代码模式和架构决策，这些内容对于后续的开发工作至关重要，同时又不丢失上下文。\n" +
@@ -2084,7 +2136,7 @@ IMPORTANT: 不要调用工具！
 [已解决问题的描述和正在进行的故障排除]
 
 6. 所有用户需求：
-- [非工具使用相关的用户需求详情]
+- [非开发规范、系统提示相关的用户需求，需要记录关键的信息和链接，防止后续完全遗忘]
 - [...]
 
 7. 待处理的任务列表：
@@ -2102,117 +2154,65 @@ IMPORTANT: 不要调用工具！
 </example>`;
 
     const compactSourceTurns = this._getCompactSourceTurns();
-    const totalTurns = compactSourceTurns.length;
-    if (totalTurns === 0) return false;
-
-    const MAX_RETRY = enableRetry ? 3 : 0;
-
-    // 从 compactRecord 游标之后开始，只压缩尚未压缩的新增 turns。
-    // compactedIndex：游标 turn 在本次 compact 可见历史中的索引；-1 表示无 compactRecord。
-    const compactedIndex = this.compactRecord
-      ? compactSourceTurns.findIndex((t) => t.id === this.compactRecord!.upToTurnId)
-      : -1;
-    // startFromIndex：新增部分的起始索引（游标之后第一个 turn）
-    const startFromIndex = compactedIndex + 1;
-    // newTurnsCount：待压缩的 turn 数量（二分在此区间内收缩）
-    const newTurnsCount = totalTurns - startFromIndex;
-    if (newTurnsCount <= 0) return false;
-
-    let low = 1;
-    let high = newTurnsCount;
-    // 优先尝试全量；若失败，再在可行区间内二分寻找最大可压缩范围。
-    let firstNewTurns = newTurnsCount;
-    let bestCompactRecord: CompactRecord | null = null;
-
-    for (let attempt = 0; attempt <= MAX_RETRY; attempt++) {
-      if (attempt > 0) {
-        onRetry?.(attempt);
-      }
-
-      // turnsSlice 绝对数量 = 游标前已有部分 + 本次要压缩的新增部分
-      const sliceCount = startFromIndex + firstNewTurns;
-      // 游标 = fork 实际看到的最后一条 turn 的 id（与 fork 视野严格对齐）
-      const forkTurns = compactSourceTurns.slice(0, sliceCount);
-      const upToTurnId = forkTurns[forkTurns.length - 1].id;
-
-      // fork 继承 compactRecord（由 createFork 联动处理：游标在截取范围内则保留）；
-      // compact 任务指令放在 system，覆盖父 Agent 的 system。
-      const fork = this.createFork({ tools: [], system: COMPACT_PROMPT, aiRole: FLASH_AI_ROLE, mask: false, handoff: { enabled: true }, retry: { maxRetries: 0 }, turnsSlice: { from: "start", count: sliceCount }, includeSandboxContext: false });
-      // compact 只压缩选定历史，不注入父 Agent 当前请求的动态上下文。
-      (fork as any).options.getAttachmentContextMessages = undefined;
-      (fork as any).options.formatUserMessage = undefined;
-
-      // 监听 signal，取消时同步中断 fork
-      let abortHandler: (() => void) | undefined;
-      if (signal) {
-        abortHandler = () => fork.abort();
-        signal.addEventListener("abort", abortHandler);
-      }
-
-      let lastContent = "";
-      fork.events.on("llm:content", ({ content }) => { lastContent = content; });
-
-      // 用长度判断是否真的新增了一条 turn，避免 requestAI 失败时误取快照里的旧 turn
-      const forkTurnCountBefore = fork.turns.length;
-
-      let apiOk = true;
-      try {
-        await fork.requestAI({ message: EXAMPLE_PROMPT });
-      } catch (e) {
-        apiOk = false;
-        console.warn(`[Agent] autoCompact requestAI failed (attempt ${attempt}):`, e);
-      } finally {
-        if (abortHandler && signal) signal.removeEventListener("abort", abortHandler);
-        // 本次 attempt 产生的子 TurnRecord（无论成功/失败都记录）
-        const forkTurn = fork.turns.length > forkTurnCountBefore
-          ? fork.turns[fork.turns.length - 1]
-          : undefined;
-        if (forkTurn) {
-          onAttempt?.(forkTurn);
+    const bestCompactRecord = await runCompactPipeline({
+      strategies,
+      turns: compactSourceTurns,
+      compactRecord: this.compactRecord,
+      tokenBudget: COMPACT_HISTORY_TOKEN_BUDGET,
+      signal,
+      onRetry,
+      run: async ({ turns: forkTurns, mask, handoff }) => {
+        // fork 继承 compactRecord（由 createFork 联动处理：游标在截取范围内则保留）；
+        // compact 任务指令放在 system，覆盖父 Agent 的 system。
+        const fork = this.createFork({ tools: [], system: COMPACT_PROMPT, aiRole: FLASH_AI_ROLE, mask, handoff, retry: { maxRetries: 0 }, turnsSlice: { from: "start", count: compactSourceTurns.length }, includeSandboxContext: false });
+        if (forkTurns) {
+          fork.turns = forkTurns;
+          fork.compactRecord = this.compactRecord && forkTurns.some(item => item.id === this.compactRecord!.upToTurnId)
+            ? this.compactRecord : null;
         }
-        // 清除 fork 引用，释放 turns / events 等资源
-        fork.turns = [];
-        fork.events.removeAllListeners();
-      }
+        // compact 只压缩选定历史，不注入父 Agent 当前请求的动态上下文。
+        (fork as any).options.getAttachmentContextMessages = undefined;
+        (fork as any).options.formatUserMessage = undefined;
 
-      if (signal?.aborted) return false;
+        // 监听 signal，取消时同步中断 fork
+        let abortHandler: (() => void) | undefined;
+        if (signal) {
+          abortHandler = () => fork.abort();
+          signal.addEventListener("abort", abortHandler);
+        }
 
-      const shrinkRange = () => {
-        high = firstNewTurns - 1;
-        if (low > high) return false;
-        firstNewTurns = Math.floor((low + high) / 2);
-        return true;
-      };
+        let lastContent = "";
+        fork.events.on("llm:content", ({ content }) => { lastContent = content; });
 
-      if (!apiOk || !lastContent) {
-        // 场景A：接口报错或空返回 → 缩小右边界，下次尝试更短历史
-        const canContinue = shrinkRange();
-        if (!canContinue) break;
-        continue;
-      }
+        // 用长度判断是否真的新增了一条 turn，避免 requestAI 失败时误取快照里的旧 turn
+        const forkTurnCountBefore = fork.turns.length;
 
-      // 解析 <compact>...</compact> 标签内容
-      const match = lastContent.match(/<compact>([\s\S]*?)<\/compact>/);
-      const compactText = match?.[1]?.trim();
-      if (!compactText) {
-        // 场景B：未按标签返回。可能不是长度问题，保持相同 firstTurns 重试。
-        console.warn(`[Agent] autoCompact missing/empty <compact> tag (attempt ${attempt})`);
-        continue;
-      }
+        let apiOk = true;
+        try {
+          await fork.requestAI({ message: EXAMPLE_PROMPT });
+        } catch (e) {
+          apiOk = false;
+          console.warn("[Agent] autoCompact requestAI failed:", e);
+        } finally {
+          if (abortHandler && signal) signal.removeEventListener("abort", abortHandler);
+          // 本次 attempt 产生的子 TurnRecord（无论成功/失败都记录）
+          const forkTurn = fork.turns.length > forkTurnCountBefore
+            ? fork.turns[fork.turns.length - 1]
+            : undefined;
+          if (forkTurn) {
+            onAttempt?.(forkTurn);
+          }
+          // 清除 fork 引用，释放 turns / events 等资源
+          fork.turns = [];
+          fork.events.removeAllListeners();
+        }
 
-      // 成功，先记录当前最大成功结果；若还不是全量，继续向右扩大尝试。
-      bestCompactRecord = {
-        upToTurnId,
-        content: compactText,
-        createdAt: Date.now(),
-      };
-
-      if (firstNewTurns >= newTurnsCount) break;
-
-      low = firstNewTurns + 1;
-      if (low > high) break;
-      firstNewTurns = Math.floor((low + high) / 2);
-    }
+        // 未完成或格式错误均尝试下一策略。
+        const compactText = apiOk ? lastContent.match(/<compact>([\s\S]*?)<\/compact>/)?.[1]?.trim() : undefined;
+        if (!compactText && apiOk && lastContent) console.warn("[Agent] autoCompact missing/empty <compact> tag");
+        return compactText;
+      },
+    });
 
     if (bestCompactRecord) {
       if (requirePersistence) {

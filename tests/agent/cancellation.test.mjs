@@ -13,7 +13,7 @@ function deferred() {
 function createAgent(options = {}) {
   let requests = 0;
   const agent = new Agent({
-    summary: false, compact: { enabled: false }, handoff: false, mask: false,
+    summary: false, compact: { enabled: false }, mask: false,
     ...options,
     request: async ({ emits }) => { requests++; emits.write("ok"); emits.complete(); },
   });
@@ -91,7 +91,7 @@ test('bash persists cancellation before the command exits and ignores its late o
   const agent = new Agent({
     key: 'bash-cancellation',
     tools: [bash],
-    summary: false, compact: { enabled: false }, handoff: false, mask: false,
+    summary: false, compact: { enabled: false }, mask: false,
     history: {
       load: async () => persisted,
       loadCompact: async () => null,

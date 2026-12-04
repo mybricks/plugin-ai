@@ -190,6 +190,7 @@ export interface AgentOptions {
    * 上下文占用，compact 则在达到下方阈值时继续作为兜底压缩手段。
    * compact 与 summary 一样会发起独立的模型请求，使用 flash 路由，
    * 不继承触发它的父 turn 显式选择的模型。
+   * 压缩失败时依次尝试原始历史、mask、handoff 摘要、按阈值截取历史。
    * 触发条件：优先通过 token 阈值判断（需 usage 字段有值）；usage 缺失时降级为轮次判断。
    * 触发时机：双时机策略——
    *   1. turn 结束后异步（fire-and-forget），尽早完成压缩
@@ -202,7 +203,7 @@ export interface AgentOptions {
     /**
      * 模型上下文窗口大小（token 数），用于计算 compact 触发阈值。
      * 阈值 = contextWindow - 20000（预留输出）- 13000（缓冲区）
-     * 默认 200,000
+     * 默认 253,000（触发阈值 220,000）
      */
     contextWindow?: number;
     /**
@@ -247,7 +248,7 @@ export interface ForkOptions {
    * 截取 turns 快照的配置。
    * - 不传：全量复制当前 turns
    * - `{ from: "end", count: N }`：取最后 N 轮（适用于 autoSummary 等只需近期历史的场景）
-   * - `{ from: "start", count: N }`：取前 N 轮（适用于 autoCompact 二分重试等从历史开头压缩的场景）
+   * - `{ from: "start", count: N }`：取前 N 轮（适用于从历史开头截取的场景）
    */
   turnsSlice?: { from: "start" | "end"; count: number };
   /**
