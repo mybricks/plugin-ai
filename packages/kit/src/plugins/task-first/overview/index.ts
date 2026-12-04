@@ -1,4 +1,5 @@
 import {
+  CALL_SUB_AGENT_TOOL_NAME,
   EDIT_TOOL_NAME,
   GLOB_TOOL_NAME,
   GREP_TOOL_NAME,
@@ -126,6 +127,16 @@ export function withTaskOverview(
         const previousIds = taskIdsAtTurnStart;
         taskIdsAtTurnStart = undefined;
         if (!previousIds) return existing;
+
+        // 子 Agent 可能尚未写出文件；成功调用后无需重复触发。
+        const overviewDispatched = params.turn.iterations.some((iteration) =>
+          !("type" in iteration) && iteration.toolCalls.some((call) =>
+            call.name === CALL_SUB_AGENT_TOOL_NAME &&
+            call.status === "success" &&
+            call.args?.type === TASK_OVERVIEW_SUB_AGENT_NAME
+          )
+        );
+        if (overviewDispatched) return existing;
 
         try {
           const [taskFile, overviewFile] = await Promise.all([
