@@ -99,6 +99,12 @@ export function flattenTurnParts(iterations: TurnIteration[], isTurnPending: boo
   return parts;
 }
 
+/** Turn 完成折叠时保持可见的交付物类工具（UI 卡片 / 画布）。 */
+export const TURN_COLLAPSE_KEEP_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "show_ui_card",
+  "render_canvas",
+]);
+
 /**
  * 把连续的 tool part 合并为 tool-group block；iter-head part 各自独立成 block。
  *

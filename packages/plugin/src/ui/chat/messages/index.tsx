@@ -20,7 +20,7 @@ import { EDIT_TOOL_NAME } from "../../../../../agent/src/code-agent/tools/edit";
 import { MULTI_WRITE_TOOL_NAME } from "../../../../../agent/src/code-agent/tools/multi-write";
 import { MULTI_EDIT_TOOL_NAME } from "../../../../../agent/src/code-agent/tools/multi-edit";
 import type { ToolRenderer, ToolSummaryRenderer } from "./tool-renders/index";
-import { flattenTurnParts, groupTurnParts } from "./group-parts";
+import { flattenTurnParts, groupTurnParts, TURN_COLLAPSE_KEEP_TOOL_NAMES } from "./group-parts";
 import { ToolCallGroup } from "./tool-call-group";
 import { DefaultUserMessage } from "../chat-panel/user-message";
 import { useChatPanel } from "../chat-panel/context";
@@ -336,10 +336,22 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
   const hasFinalText = lastBlock?.kind === "iter-head" &&
     !("type" in lastBlock.part.iter && lastBlock.part.iter.type === "warmup") &&
     Boolean(lastBlock.part.iter.content?.trim());
-  const canCollapseTurn = record.status === "success" && Boolean(record.endTime) &&
-    turnBlocks.length > (hasFinalText ? 1 : 0);
+  // 折叠时保留交付物类工具（见 TURN_COLLAPSE_KEEP_TOOL_NAMES），其余仍收起。
+  const isFinalTextBlock = (block: (typeof turnBlocks)[number], index: number) =>
+    hasFinalText && index === turnBlocks.length - 1 && block === lastBlock;
+  const hasHiddenContent = turnBlocks.some((block, index) => {
+    if (isFinalTextBlock(block, index)) return false;
+    if (block.kind !== "tool-group") return true;
+    return block.tools.some(tool => !TURN_COLLAPSE_KEEP_TOOL_NAMES.has(tool.name));
+  });
+  const canCollapseTurn = record.status === "success" && Boolean(record.endTime) && hasHiddenContent;
   const visibleBlocks = canCollapseTurn && !turnExpanded
-    ? (hasFinalText ? turnBlocks.slice(-1) : [])
+    ? turnBlocks.flatMap((block, index) => {
+        if (isFinalTextBlock(block, index)) return [block];
+        if (block.kind !== "tool-group") return [];
+        const keptTools = block.tools.filter(tool => TURN_COLLAPSE_KEEP_TOOL_NAMES.has(tool.name));
+        return keptTools.length > 0 ? [{ ...block, tools: keptTools }] : [];
+      })
     : turnBlocks;
 
   // 重试状态只属于触发它的 LLM iter，不能延续到工具执行后的下一轮 iter。
