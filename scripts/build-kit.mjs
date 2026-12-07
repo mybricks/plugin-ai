@@ -65,7 +65,7 @@ for (const { output, targets } of builds) {
   await bundle.close();
 }
 
-const tsc = path.resolve(root, "node_modules/.bin", process.platform === "win32" ? "tsc.cmd" : "tsc");
-execFileSync(tsc, ["-p", path.resolve(kitRoot, "tsconfig.build.json")], { stdio: "inherit" });
+const tsc = path.resolve(root, "node_modules/typescript/bin/tsc");
+execFileSync(process.execPath, [tsc, "-p", path.resolve(kitRoot, "tsconfig.build.json")], { stdio: "inherit" });
 
 console.log("[build-kit] done");
