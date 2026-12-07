@@ -309,6 +309,7 @@ export function connectToRemoteAI(
       workspaceId: remoteAgent.workspaceId,
       agentCode: remoteAgent.agentCode,
       projectId: remoteAgent.projectId,
+      appId: remoteAgent.appId,
       appType: remoteAgent.appType,
       clientType: remoteAgent.clientType,
       meta: remoteAgent.meta,

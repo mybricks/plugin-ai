@@ -41,6 +41,8 @@ export interface WebSocketAgentOptions {
   agentCode?: string;
   /** 业务变量：项目 ID，随 /chat/stream 的 variables 发送。 */
   projectId?: string | number;
+  /** 业务变量：应用 ID，随 /chat/stream 的 variables 发送。 */
+  appId?: string | number;
   /** 业务变量：应用类型，随 /chat/stream 的 variables 发送。 */
   appType?: string | number;
   /** 客户端类型标识，仅作记录。 */
@@ -530,10 +532,11 @@ export class WebSocketAgent {
     this.socketReady = false;
   }
   // ─── SSE 对话流 ────────────────────────────────────────────────────────
-  /** 组装 /chat/stream 的业务变量：合并配置的 projectId/appType；无 agentCode 时不发送。 */
+  /** 组装 /chat/stream 的业务变量：合并配置的 projectId/appId/appType；无 agentCode 时不发送。 */
   private buildStreamVariables(extra?: Record<string, any>): Record<string, any> | undefined {
     const variables: Record<string, any> = { ...(extra ?? {}) };
     if (this.options.projectId !== undefined) variables.projectId = this.options.projectId;
+    if (this.options.appId !== undefined) variables.appId = this.options.appId;
     if (this.options.appType !== undefined) variables.appType = this.options.appType;
     return Object.keys(variables).length > 0 && this.options.agentCode ? variables : undefined;
   }

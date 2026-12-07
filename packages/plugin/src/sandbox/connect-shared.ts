@@ -49,6 +49,8 @@ export interface RemoteAgentConfig {
   agentCode?: string;
   /** 项目 ID（仅 websocket 类型），随 /chat/stream 的 variables 发送。 */
   projectId?: string | number;
+  /** 应用 ID（仅 websocket 类型），随 /chat/stream 的 variables 发送。 */
+  appId?: string | number;
   /** 应用类型（仅 websocket 类型），随 /chat/stream 的 variables 发送。 */
   appType?: string | number;
   /** 客户端类型标识（仅 websocket 类型）。 */
