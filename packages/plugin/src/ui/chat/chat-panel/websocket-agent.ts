@@ -425,7 +425,13 @@ export class WebSocketAgent {
     } finally {
       params.signal?.removeEventListener("abort", externalAbort);
       this.chatAbort = undefined;
-      if (this.activeTurnId === turn.id) this.activeTurnId = undefined;
+      // 只清理已结束的 activeTurnId；仍在运行的独立 steer turn（steer_dropped）不应被中断。
+      if (this.activeTurnId) {
+        const activeTurn = this.turns.find((item) => item.id === this.activeTurnId);
+        if (!activeTurn || activeTurn.endTime) {
+          this.activeTurnId = undefined;
+        }
+      }
       // 统一按"有轮在跑 / 有 steer 在途"计算运行态：任何异常路径都不能卡在 true，
       // 也不能在 steer 还没落位时提前放行本地队列。
       this.refreshRunningState();
@@ -566,10 +572,29 @@ export class WebSocketAgent {
     // 视为新一轮 LLM 输出，届时切新 iter（见 applyChatEvent 的 delta 分支），
     // 保证渲染层按时间顺序交错展示正文与工具（对齐本地 CodeAgent 每 step 一个 iter）。
     const state: ChatStreamState = { turn, iter: this.startLLMIter(turn), segment: "", answer: "" };
-    const terminal = await this.readChatStream(response, signal, (event) => this.applyChatEvent(state, event));
-    if (!terminal) {
-      if (signal.aborted) return; // 被 abort，交由上层 finishTurn(abort)
-      throw new Error("Chat stream closed before a terminal event");
+    try {
+      const terminal = await this.readChatStream(response, signal, (event) => this.applyChatEvent(state, event));
+      if (!terminal) {
+        if (signal.aborted) {
+          this.finishTurn(state.turn, "abort");
+          return;
+        }
+        const error = new Error("Chat stream closed before a terminal event");
+        this.finishTurn(state.turn, "error", error);
+        throw error;
+      }
+    } catch (error) {
+      // 确保 state.turn 在所有异常路径都有终态。
+      // steer_delivered 会把 state.turn 切换为插话轮，若这里不清理，
+      // requestAI 的 catch 只清理原始 turn，插话轮会泄漏为永久 pending。
+      if (!state.turn.endTime) {
+        if (signal.aborted) {
+          this.finishTurn(state.turn, "abort");
+        } else {
+          this.finishTurn(state.turn, "error", error);
+        }
+      }
+      throw error;
     }
   }
 
@@ -815,8 +840,13 @@ export class WebSocketAgent {
         state.iter.endTime = Date.now();
         this.finishTurn(state.turn, "abort");
         return true;
-      case "error":
-        throw new Error(String(event.data?.message ?? event.data ?? "Remote agent error"));
+      case "error": {
+        const error = new Error(String(event.data?.message ?? event.data ?? "Remote agent error"));
+        // 先收尾当前活跃 turn（可能是 steer_delivered 创建的新 turn），再向上抛。
+        // 否则 requestAI 的 catch 只清理原始 turn，steer turn 会泄漏为 pending。
+        this.finishTurn(state.turn, "error", error);
+        throw error;
+      }
       case "team_round_update": {
         const { member, status } = event.data ?? {};
         if (typeof member === "string" && member && typeof status === "string") {
