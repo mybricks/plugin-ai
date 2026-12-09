@@ -278,11 +278,10 @@ export interface PluginAIParams {
   /** 消息发送者信息，注入到每条用户消息中，UI 展示时优先使用 */
   sender?: TurnSender;
   /**
-   * 结果回调：当 AI 回复后端接口是否全部完成时，将识别结果通知宿主。
-   * @param complete AI 回答是否包含“已完成/全部完成/是”等完成关键词
-   * @param answer  AI 的原始回复文本
+   * AI 回复完成后的结果回调，由宿主根据原始回复自行判断后端接口是否全部完成。
+   * @param answer AI 的原始回复文本
    */
-  onBackendComplete?: (complete: boolean, answer: string) => void;
+ onBackendComplete?: (answer: string) => void; 
 }
 
 export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<string, any> {

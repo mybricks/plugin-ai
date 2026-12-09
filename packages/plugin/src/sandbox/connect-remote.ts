@@ -72,34 +72,6 @@ function collectBrowserTools(params: { baseTools: Tool[]; plugins: CodeAgentPlug
   ];
 }
 
-// ─── onBackendComplete 回调 ──────────────────────────────────────────────────
-// 通过关键词判断 AI 回复是否表达「已完成」，供宿主的 onBackendComplete 回调使用（如自动跟进提问）。
-
-const BACKEND_COMPLETE_KEYWORDS = ["已完成", "全部完成", "是"];
-const BACKEND_INCOMPLETE_KEYWORDS = [
-  "未完成",
-  "未建成",
-  "未开发",
-  "未发布",
-  "未就绪",
-  "未通过",
-  "暂缓",
-  "失败",
-  "异常",
-  "中断",
-  "阻塞",
-  "平台侧问题",
-];
-
-function isBackendComplete(answer: string, keywords: string[] = BACKEND_COMPLETE_KEYWORDS): boolean {
-  const normalized = answer.toLowerCase();
-  const hasIncomplete = BACKEND_INCOMPLETE_KEYWORDS.some((keyword) =>
-    normalized.includes(keyword.toLowerCase())
-  );
-  if (hasIncomplete) return false;
-  return keywords.some((keyword) => normalized.includes(keyword.toLowerCase()));
-}
-
 function getTurnAnswer(turn: TurnRecord): string {
   return turn.iterations
     .filter((iter: any): iter is Exclude<typeof iter, { type: "warmup" }> => !("type" in iter))
@@ -115,13 +87,13 @@ function createBackendCompleteHook(existingHooks?: Hooks): NonNullable<Hooks["af
     if (turn.status !== "success") return;
 
     const onBackendComplete = context.pluginParams.onBackendComplete as
-      | ((complete: boolean, answer: string) => void)
+      | ((answer: string) => void)
       | undefined;
     if (!onBackendComplete) return;
 
     const answer = getTurnAnswer(turn);
     try {
-      onBackendComplete(isBackendComplete(answer), answer);
+      onBackendComplete(answer);
     } catch (error) {
       console.error("[plugin-ai] onBackendComplete callback failed:", error);
     }
