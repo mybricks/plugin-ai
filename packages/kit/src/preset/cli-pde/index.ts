@@ -3,6 +3,8 @@ import type { PromptSections } from "../../prompts";
 import identitySection from "./identity-section.md";
 import usingToolsSection from "./using-tools-section.md";
 import gitPushSkill from "./git-push/SKILL.md";
+import displayMockPrompt from "./display-mock/PROMPT.md";
+import displayMockSkill from "./display-mock/SKILL.md";
 import { createTaskFirstPlugin } from "../../plugins/task-first";
 import { createImpactDocumentPlugin } from "../../plugins/impact-document";
 import type { ProjectRunnerImplementation } from "../../plugins/dev-env-prep";
@@ -20,10 +22,36 @@ export const cliPdePromptSection = {
   },
 } satisfies PromptSections;
 
-/** CLI PDE 内置插件：提供代码推送技能。 */
+/** CLI PDE 内置插件：提供代码推送、页面状态技能与页面状态提示词模板。 */
 export const cliPdePlugin = {
   name: "cli-pde-plugin",
+  promptTemplates: [
+    {
+      name: "generate-page-states",
+      files: [
+        { path: "PROMPT.md", content: displayMockPrompt },
+        {
+          path: "PROMPT.en.md",
+          content: `---
+displayName: Simulate page states
+description: Add design-time display mock data and interaction scenarios for the current page or selection
+---`,
+        },
+      ],
+    },
+  ],
   skills: [
+    {
+      name: "generate-page-states",
+      displayName: "模拟页面状态",
+      files: [
+        { path: "SKILL.md", content: displayMockSkill },
+        {
+          path: "SKILL.en.md",
+          content: `---\ndisplayName: Simulate page states\ndescription: Use when users request design-time page or selection states, or add, remove, or update mock scenarios; maintain display overrides and scenario YAML\n---`,
+        },
+      ],
+    },
     {
       name: "git-push",
       displayName: "推送代码",
