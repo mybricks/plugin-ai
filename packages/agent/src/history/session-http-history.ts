@@ -41,6 +41,11 @@ function isImageAttachmentPath(path: string): boolean {
   return HISTORY_IMAGE_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
 }
 
+/** appId 归一化：存在即字符串化，undefined/null → undefined（与 websocket-agent 同口径）。 */
+function resolveAppId(v?: string | number): string | undefined {
+  return v === undefined || v === null ? undefined : String(v);
+}
+
 /** 服务端的 arguments 可能是 JSON 字符串（也可能已是对象），统一解析成对象供工具卡片使用。 */
 function parseToolArguments(value: unknown): any {
   if (value === null || value === undefined) return {};
@@ -95,6 +100,7 @@ export class SessionHTTPHistory implements History {
   private baseUrl: string;
   private token: string | (() => string | undefined | null);
   private session: string | (() => string | undefined | null);
+  private appId?: string | number;
   private getSessionId: () => string | undefined;
 
   /** 附件 blob 全部就位（或失败兜底）后触发一次，外部借此通知 UI 重渲染。 */
@@ -104,11 +110,14 @@ export class SessionHTTPHistory implements History {
     baseUrl: string;
     token: string | (() => string | undefined | null);
     session: string | (() => string | undefined | null);
+    /** 应用 ID：HTTP 以 "appId" header 发送（与 token/session 同口径）。 */
+    appId?: string | number;
     getSessionId?: () => string | undefined;
   }) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
     this.token = options.token;
     this.session = options.session;
+    this.appId = options.appId;
     this.getSessionId = options.getSessionId ?? (() => undefined);
   }
 
@@ -122,9 +131,11 @@ export class SessionHTTPHistory implements History {
       typeof v === "function" ? (v() ?? undefined) : v;
     const token = resolve(this.token);
     const session = resolve(this.session);
+    const appId = resolveAppId(this.appId);
     return {
       ...(token ? { token } : {}),
       ...(session ? { session } : {}),
+      ...(appId ? {'App-Id' :appId } : {}),
       "Content-Type": "application/json",
     };
   }

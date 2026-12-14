@@ -26,6 +26,11 @@ function resolveAuthValue(v?: string | (() => string | undefined | null)): strin
   return typeof v === "function" ? (v() ?? undefined) : v;
 }
 
+/** appId 归一化：存在即字符串化，undefined/null → undefined（各处不加空值判断直接展开） */
+function resolveAppId(v?: string | number): string | undefined {
+  return v === undefined || v === null ? undefined : String(v);
+}
+
 export interface WebSocketAgentOptions {
   /** MCP Server 地址，例如 http://112.17.139.222:8106 */
   baseUrl: string;
@@ -607,7 +612,8 @@ export class WebSocketAgent {
   private buildAuthHeaders(): Record<string, string> {
     const token = resolveAuthValue(this.options.token);
     const session = resolveAuthValue(this.options.session);
-    return { ...(token ? { token } : {}), ...(session ? { session } : {}) };
+    const appId = resolveAppId(this.options.appId);
+    return { ...(token ? { token } : {}), ...(session ? { session } : {}), ...(appId ? { 'App-Id' :appId } : {}) };
   }
 
   /**

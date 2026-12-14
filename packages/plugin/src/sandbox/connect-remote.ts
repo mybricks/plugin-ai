@@ -208,6 +208,7 @@ export function connectToRemoteAI(
       baseUrl: remoteAgent.baseUrl ?? "http://112.17.139.222:8106",
       token: wsToken,
       session: wsSession,
+      appId: remoteAgent.appId,
       getSessionId: () => agentRef.current?.sessionId,
     });
     // 历史附件 blob 下载完成后重新 emit ready，让 use-session 的订阅回调
