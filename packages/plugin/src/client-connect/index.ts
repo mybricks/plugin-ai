@@ -1,0 +1,135 @@
+import { createConnectionIndicator } from './indicator';
+import { resolveSkillMeta } from '../../../agent/src/code-agent/skills';
+
+export interface ClientConnectOptions {
+  port: number;
+  signal?: AbortSignal;
+}
+
+type ClientTool = { name: string; description?: string; parameters?: unknown; validate?: (input: unknown, context?: any) => void; execute: (input: any, context?: any) => Promise<any> };
+type ToolAgent = { initializePlugins?: () => Promise<unknown>; getTools?: () => ClientTool[]; getToolDefinitions?: () => Promise<Array<{ name: string; description?: string; inputSchema?: unknown }>>; callTool?: (name: string, input: unknown) => Promise<unknown>; getResources?: () => Promise<Array<{ name: string; path: string; text: string }>>; _getPluginResources?: () => { skills: any[] } };
+const excluded = (name: string) => name === 'init-project' || name === 'ask_questions' || /sub[-_]?agent/i.test(name) || name.startsWith('__');
+
+/** Independent transport for exposing the current designer's tools. */
+export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>): () => void {
+  if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new Error('clientConnect.port must be an integer between 1 and 65535');
+  let socket: WebSocket | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  let tools: Array<{ name: string; description?: string; inputSchema?: unknown }> = [];
+  let queue = Promise.resolve();
+  let activeSaves = 0;
+  let finishSaving: (() => void) | undefined;
+  const indicator = createConnectionIndicator();
+  const refreshTools = async () => {
+    tools = (agent.getToolDefinitions ? await agent.getToolDefinitions() : (agent.getTools?.() ?? []).map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters }))).filter(tool => !excluded(tool.name));
+    return tools;
+  };
+  const getSkills = async () => {
+    const raw = agent._getPluginResources?.().skills;
+    const resources = raw ? await Promise.all(raw.map(async (skill: any) => {
+      await skill.updateContent?.();
+      const main = skill.files?.find((file: any) => file.path === 'SKILL.md');
+      return main ? { name: skill.name, text: main.content } : null;
+    })) : (await agent.getResources?.() ?? []).filter(file => file.path === 'SKILL.md');
+    const seen = new Set<string>();
+    return resources.flatMap((resource: any) => {
+      if (!resource || seen.has(resource.name)) return [];
+      seen.add(resource.name);
+      const meta = resolveSkillMeta(resource.text, resource.name);
+      if (meta.activation === 'disabled') return [];
+      return [{ name: resource.name, description: meta.description, whenToUse: meta.whenToUse, activation: meta.activation, ...(meta.activation === 'always' ? { content: resource.text } : {}) }];
+    });
+  };
+  const connect = async () => {
+    try {
+      await ready;
+      await agent.initializePlugins?.();
+      if (stopped) return;
+      await refreshTools();
+      const ws = socket = new WebSocket(`ws://127.0.0.1:${options.port}/`);
+      ws.onopen = () => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('connectTo');
+        ws.send(JSON.stringify({ type: 'register', tools, page: { url: url.href, title: document.title } }));
+        indicator.show();
+      };
+      ws.onmessage = event => {
+        let message: any;
+        try { message = JSON.parse(event.data); } catch { return; }
+        if (message?.type === 'connected' && typeof message.clientName === 'string') {
+          const name = message.clientName.trim();
+          if (name && name.length <= 60 && !/[\u0000-\u001f\u007f]/.test(name)) indicator.setClientName(name);
+          return;
+        }
+        if (message?.type === 'activity' && message.operation === 'save') {
+          if (message.state === 'start') {
+            if (activeSaves++ === 0) finishSaving = indicator.startActivity({ type: 'save' });
+          } else if (message.state === 'end' && activeSaves > 0 && --activeSaves === 0) {
+            finishSaving?.();
+            finishSaving = undefined;
+          }
+          return;
+        }
+        if (!message || typeof message.id !== 'string') return;
+        queue = queue.then(async () => {
+          const finishActivity = activeSaves ? undefined : indicator.startActivity(message);
+          try {
+            let result: unknown;
+            if (message.type === 'system') result = { tools: await refreshTools(), skills: await getSkills() };
+            else if (message.type === 'development-guide') result = await getGuide();
+            else if (message.type === 'snapshot') {
+              if (!getSnapshot) throw new Error('当前设计器不支持获取保存快照');
+              result = await getSnapshot();
+            }
+            else if (message.type === 'call') {
+              if (!tools.some(tool => tool.name === message.name)) throw new Error('工具不可用');
+              if (agent.callTool) result = await agent.callTool(message.name, message.arguments ?? {});
+              else {
+                const tool = agent.getTools?.().find(tool => tool.name === message.name);
+                if (!tool || excluded(tool.name)) throw new Error('工具不可用');
+                const execution = { turnId: message.id, callId: message.id, iterations: [], getUserMessage: () => ({ message: '' }), getAgent: () => agent, mode: 'build', getMode: () => 'build', setMode: () => {}, signal: new AbortController().signal, emitProgress: () => {} };
+                tool.validate?.(message.arguments ?? {}, execution);
+                result = await tool.execute(message.arguments ?? {}, execution);
+              }
+            } else return;
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'result', id: message.id, result }));
+          } catch (error) {
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'error', id: message.id, error: error instanceof Error ? error.message : String(error) }));
+          } finally {
+            finishActivity?.();
+          }
+        });
+      };
+      ws.onclose = () => { activeSaves = 0; finishSaving = undefined; indicator.hide(); if (!stopped) retry = setTimeout(connect, 2000); };
+      ws.onerror = () => ws.close();
+    } catch (error) { console.error('[plugin-ai] clientConnect failed', error); if (!stopped) retry = setTimeout(connect, 2000); }
+  };
+  const stop = () => { stopped = true; indicator.hide(); if (retry) clearTimeout(retry); socket?.close(); };
+  if (options.signal?.aborted) stop();
+  else { options.signal?.addEventListener('abort', stop, { once: true }); void connect(); }
+  return () => { options.signal?.removeEventListener('abort', stop); stop(); };
+}
+
+/** Read the local connector port from the current page, if present and valid. */
+export function getClientConnectPort(): number | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const value = new URLSearchParams(window.location.search).get('connectTo');
+  const port = value && /^\d+$/.test(value) ? Number(value) : 0;
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : undefined;
+}
+
+// 每个页面只维护当前设计器的连接。
+let stopCurrentClient: (() => void) | undefined;
+export function connectCurrentClient(port: number, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>): () => void {
+  stopCurrentClient?.();
+  const stopConnection = connectClient({ port }, agent, ready, getGuide, getSnapshot);
+  const stop = () => {
+    window.removeEventListener('pagehide', stop);
+    stopConnection();
+    if (stopCurrentClient === stop) stopCurrentClient = undefined;
+  };
+  stopCurrentClient = stop;
+  window.addEventListener('pagehide', stop, { once: true });
+  return stop;
+}

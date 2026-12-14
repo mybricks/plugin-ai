@@ -16,6 +16,8 @@ import { createUnderstandAnyCorePlugin } from "../../kit/src/plugins/understand-
 import { context } from "./context";
 import { lang } from "./i18n";
 import { setupSandbox } from "./sandbox";
+import { getClientConnectPort } from "./client-connect";
+import { createClientAgent } from "./client-connect/client-agent";
 import { isCustomAgent } from "./agent-selection";
 import { chipRegistry } from "./sandbox/setup";
 import type { AgentRuntimeConfig, RemoteAgentConfig, Designer, Hooks, RegistSandBoxConfig, PluginGetUserContextMessage, ProjectContext, SendToAgentParams } from "./sandbox";
@@ -152,6 +154,7 @@ interface BackendFileModules extends FileModules {
 
 export interface PluginAIParams {
   createAgent?: import("./sandbox/connect-shared").CreateAgent;
+  getDesignerSnapshot?: () => Promise<unknown>;
   /** Optional connection to an explicitly configured Node MCP bridge. */
   mcp?: import("./mcp/browser-bridge").McpBridgeOptions;
   name?: string;
@@ -281,7 +284,8 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
   const {
     name,
     user,
-    createAgent,
+    createAgent: inputCreateAgent,
+    getDesignerSnapshot,
     key: pluginKey,
     onRequest,
     onUpload,
@@ -309,7 +313,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     //   baseUrl: 'https://aicode.staging.kuaishou.com/agents/api',
     //   workspaceId: '29820'
     // },
-    remoteAgent,
+    remoteAgent: inputRemoteAgent,
     sender,
     renderAttachmentSuffix,
     renderHeaderExtra,
@@ -317,6 +321,9 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     mcp,
   } = params;
 
+  const clientConnectPort = getClientConnectPort();
+  const createAgent = clientConnectPort !== undefined ? createClientAgent : inputCreateAgent;
+  const remoteAgent = clientConnectPort !== undefined ? undefined : inputRemoteAgent;
   const resolvedConfigDirName = normalizeConfigDirName(configDirName);
 
   // 先设置 KV 命名空间，再恢复模型选择，避免读取到上一个 plugin 实例的状态。
@@ -418,6 +425,8 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
 
   const agentRuntimeController = setupSandbox({
     createAgent,
+    clientConnectPort,
+    getDesignerSnapshot,
     mcp,
     requestAsStream,
     llmPluginKey: pluginKey,
