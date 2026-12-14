@@ -11,3 +11,4 @@ export type { GitBranchInfo } from "./branch-info";
 export * from "./audit-domain";
 
 export { createUnderstandAnyCorePlugin } from "./understand-any";
+export { createGeneratePageStatesPlugin } from "./generate-page-states";

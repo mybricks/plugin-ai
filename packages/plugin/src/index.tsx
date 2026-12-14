@@ -76,6 +76,7 @@ export type {
 export * from "../../kit/src/preset";
 export { default as pluginLowCodeAI } from "../../plugin-lowcode/src";
 export * from "../../plugin-lowcode/src";
+export { createGeneratePageStatesPlugin } from "../../kit/src"
 
 // ─── PluginAI 实例 API ────────────────────────────────────────────────────────
 
