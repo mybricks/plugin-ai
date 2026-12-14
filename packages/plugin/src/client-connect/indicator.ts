@@ -1,9 +1,15 @@
+import { codexIcon } from './codex-icon';
+
 const BASE_AGENT_STYLE = {
   color: 'var(--mybricks-color-primary, #FA6400)',
   icon: undefined as string | undefined,
 };
 
 const AGENT_STYLES: Record<string, typeof BASE_AGENT_STYLE> = {
+  codex: {
+    color: '#171717',
+    icon: codexIcon,
+  },
   workbuddy: {
     color: '#00b995',
     icon: 'https://assets.workbuddy.cn/web/workbuddy/912e10bd96577c137006eeccf4ada457631a46cf/assets/app-workbuddy-BMPxjibj.svg',

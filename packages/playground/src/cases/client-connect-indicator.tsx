@@ -34,6 +34,7 @@ function IndicatorDemo() {
       indicator.current?.setClientName(event.target.value);
     }}>
       <option value="WorkBuddy">WorkBuddy 样式</option>
+      <option value="Codex">Codex 样式</option>
       <option value="本地 Agent">基础主题样式</option>
     </select>
     <button onClick={connected ? disconnect : connect}>{connected ? "断开连接" : "连接 Agent"}</button>
@@ -47,7 +48,7 @@ export const clientConnectIndicatorCase: TestCase = {
   id: "client-connect-indicator",
   name: "connectTo：连接状态悬浮图标",
   group: "UI 渲染",
-  description: "模拟 WorkBuddy 连接、断开和文件操作，体验右下角状态提示。",
+  description: "模拟 WorkBuddy、Codex 连接、断开和文件操作，体验右下角状态提示。",
   expectedBehavior: "连接后出现图标，悬停展示连接说明；模拟操作时高亮并显示状态，断开后消失。",
   initialTurns: [],
   renderRightPanelActions: () => <IndicatorDemo />,
