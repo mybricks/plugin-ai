@@ -53,6 +53,13 @@ function parseToolArguments(value: unknown): any {
   }
 }
 
+/** 翻页游标：turn.id 形如 "session-msg-42"（也可能直接是数字串），解析出消息 id；解析不了返回 undefined。 */
+function parseMessageCursor(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const match = /^(?:session-msg-)?(\d+)$/.exec(value);
+  return match ? Number(match[1]) : undefined;
+}
+
 /**
  * 为 tool_result 定位对应的工具调用记录：
  *   - 消息带 callId 时全 turn 精确匹配；
@@ -100,6 +107,17 @@ export class SessionHTTPHistory implements History {
   /** 附件 blob 全部就位（或失败兜底）后触发一次，外部借此通知 UI 重渲染。 */
   onAttachmentsResolved?: () => void;
 
+  /** 每次成功拉取一页消息后触发，供外部（Agent）同步 hasMore 分页状态。 */
+  onPageLoaded?: (info: { hasMore: boolean; oldestId: number }) => void;
+
+  /**
+   * 本页开头、尚无 user 消息归属的孤儿消息（页窗口切在某个 turn 中间时产生）。
+   * 由 messagesToTurns 转换时回填，Agent 在翻到更早分页后凭它把残段合并进完整 turn。
+   */
+  headOrphans: SessionMessage[] = [];
+  /** headOrphans 所属会话；sessionId 变化时孤儿段作废，避免串会话。 */
+  private lastOrphanSessionId?: string;
+
   constructor(options: {
     baseUrl: string;
     token: string | (() => string | undefined | null);
@@ -130,8 +148,14 @@ export class SessionHTTPHistory implements History {
   }
 
   async load(_key: string): Promise<TurnRecord[]> {
+    const sessionId = this.getSessionId();
     const page = await this.fetchMessages();
-    const turns = this.messagesToTurns(page.messages);
+    this.onPageLoaded?.({ hasMore: page.hasMore, oldestId: page.oldestId });
+    // 服务端默认窗口可能切在 turn 中间：页首孤儿消息先转成 partial turn 上屏（不丢），
+    // 翻页拿到 user 消息后由 Agent 凭 partialTurn 标记把残段合并进对应 turn。
+    const messages = this.sortMessages([...this.takeHeadOrphans(sessionId), ...page.messages]);
+    this.stashHeadOrphans(sessionId, messages);
+    const turns = this.messagesToTurns(messages);
     this.hydrateAttachments(turns);
     return turns;
   }
@@ -140,19 +164,32 @@ export class SessionHTTPHistory implements History {
     _key: string,
     options: { after?: string; before?: string; limit?: number },
   ): Promise<{ turns: TurnRecord[]; hasMore: boolean }> {
-    const beforeId = options.before ? Number(options.before) : undefined;
-    const afterId = options.after ? Number(options.after) : undefined;
-    if ((options.before !== undefined && !Number.isFinite(beforeId)) ||
-        (options.after !== undefined && !Number.isFinite(afterId))) {
+    // 游标来自上一轮已渲染 turn 的 id（"session-msg-42" 形式）；纯数字串兼容直接传消息 id。
+    const beforeId = parseMessageCursor(options.before);
+    const afterId = parseMessageCursor(options.after);
+    if ((options.before !== undefined && beforeId === undefined) ||
+        (options.after !== undefined && afterId === undefined)) {
+      console.warn(`[SessionHTTPHistory] unrecognized cursor, skip paging: before=${options.before} after=${options.after}`);
       return { turns: [], hasMore: false };
     }
+    const sessionId = this.getSessionId();
     const page = await this.fetchMessages({
       beforeId,
       limit: options.limit ?? 50,
     });
-    let turns = this.messagesToTurns(page.messages);
-    if (afterId) {
-      turns = turns.filter((turn) => Number(turn.id) > afterId);
+    this.onPageLoaded?.({ hasMore: page.hasMore, oldestId: page.oldestId });
+    // beforeId 游标把窗口对齐在消息边界：残段 turn 的最后一条消息 id 等于 beforeId，
+    // 不会被排除在窗口外。它必须拼回本页参与转换，才能归属本页找到的 user（并把
+    // user 之前仍无归属的前缀继续留给下一页）。fetch 后已由 beforeId 重建 id，
+    // 覆盖 takeHeadOrphans 空化 lastOrphanSessionId 的影响。
+    const messages = this.sortMessages([...this.takeHeadOrphans(sessionId), ...page.messages]);
+    this.stashHeadOrphans(sessionId, messages);
+    let turns = this.messagesToTurns(messages);
+    if (afterId !== undefined) {
+      turns = turns.filter((turn) => {
+        const id = parseMessageCursor(turn.id);
+        return id !== undefined && id > afterId;
+      });
     }
     this.hydrateAttachments(turns);
     return { turns, hasMore: page.hasMore };
@@ -174,6 +211,18 @@ export class SessionHTTPHistory implements History {
     return (await res.json()) as SessionMessagesResponse;
   }
 
+  /**
+   * 把消息列表转换为 turn 列表。
+   *
+   * 归属规则：一条 user 消息开启一个 turn，其后的 assistant/tool_call/tool_result/
+   * stopped 都归属该 turn，直到下一条 user 出现。
+   *
+   * 页首孤儿兜底：分页窗口可能切在 turn 中间（user 消息在更早分页），此时不再
+   * 丢弃无归属消息，而是先建一个 partial turn 占位（userText 为空串、partialTurn
+   * 标记），翻页拿到 user 消息后由 Agent 合并并移除占位。孤儿段内的 tool_result
+   * 若配不到对应 tool_call（调用在更早分页），结果文本仍会缺失——服务端窗口
+   * 天然跨页，这里只保证"消息不丢"。
+   */
   private messagesToTurns(messages: SessionMessage[]): TurnRecord[] {
     const turns: TurnRecord[] = [];
     let current: TurnRecord | undefined;
@@ -220,7 +269,7 @@ export class SessionHTTPHistory implements History {
           status: "success",
         };
       } else if (message.role === "assistant") {
-        if (!current) continue;
+        if (!current) current = this.createPartialTurn(message);
         const time = messageTimeToMs(message.createdAt);
         const last = current.iterations[current.iterations.length - 1];
         // 正文只归属最后一个 iter；若它已有内容或工具调用（说明这段正文是工具之后
@@ -236,7 +285,7 @@ export class SessionHTTPHistory implements History {
           iter.endTime = time;
         }
       } else if (message.role === "tool_call") {
-        if (!current) continue;
+        if (!current) current = this.createPartialTurn(message);
         const iter = current.iterations[current.iterations.length - 1];
         if (iter && !("type" in iter)) {
           iter.toolCalls.push({
@@ -249,7 +298,7 @@ export class SessionHTTPHistory implements History {
           });
         }
       } else if (message.role === "tool_result") {
-        if (!current) continue;
+        if (!current) current = this.createPartialTurn(message);
         const call = findResultTargetCall(current, message);
         if (call) {
           const success = message.result !== undefined && message.result !== null && !(message.result instanceof Error);
@@ -259,7 +308,7 @@ export class SessionHTTPHistory implements History {
           call.execEndTime = messageTimeToMs(message.createdAt);
         }
       } else if (message.role === "stopped") {
-        if (!current) continue;
+        if (!current) current = this.createPartialTurn(message);
         current.status = "abort";
         current.endTime = messageTimeToMs(message.createdAt);
         const iter = current.iterations[current.iterations.length - 1];
@@ -285,6 +334,44 @@ export class SessionHTTPHistory implements History {
     }
 
     return turns;
+  }
+
+  /** 归属关系依赖消息顺序（user 锚点在前），防御性按 id 升序排一次，不信任服务端返回顺序。 */
+  private sortMessages(messages: SessionMessage[]): SessionMessage[] {
+    return [...messages].sort((a, b) => a.id - b.id);
+  }
+
+  /** 取出上一页残留的页首孤儿消息（其 user 在更早分页），取后清空待本轮重新计算。 */
+  private takeHeadOrphans(sessionId: string | undefined): SessionMessage[] {
+    const orphans = this.headOrphans;
+    // sessionId 变化（重建会话/清空）视为旧孤儿全部作废。
+    if (!sessionId || this.lastOrphanSessionId !== sessionId) return [];
+    return orphans;
+  }
+
+  /** 记录本轮消息里第一条 user 之前的孤儿段，供下次翻更早分页时拼接合并。 */
+  private stashHeadOrphans(sessionId: string | undefined, messages: SessionMessage[]): void {
+    this.lastOrphanSessionId = sessionId;
+    const index = messages.findIndex((message) => message.role === "user");
+    this.headOrphans = index < 0 ? messages : messages.slice(0, index);
+  }
+
+  /**
+   * 页首孤儿消息兜底成"残段 turn"：userText 必须是空串（UI 的 chips 预览对
+   * userText 直接调 includes，不能给 undefined）；id 取首条孤儿消息 id，稳定且
+   * 唯一——翻页游标（beforeId）、跨页去重、React key 都依赖它。
+   */
+  private createPartialTurn(message: SessionMessage): TurnRecord {
+    const time = messageTimeToMs(message.createdAt);
+    return {
+      id: `session-msg-${message.id}`,
+      startTime: time,
+      userText: "",
+      userAttachments: [],
+      iterations: [{ content: "", toolCalls: [], startTime: time }],
+      status: "success",
+      partialTurn: true,
+    };
   }
 
   /**

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useRef, useMemo, useState } from "react";
 import classNames from "classnames";
 import markdownit from "markdown-it";
 import { TextShimmer } from "../../components/text-shimmer";
@@ -145,36 +145,41 @@ export interface MessageListProps {
     hasMore?: boolean;
     isLoadingMore?: boolean;
   };
-  /** 历史展开回调 */
-  onExpandHistory?: (type: "one" | "all" | "ten") => void | Promise<void>;
+  /** 本地折叠历史展开回调（折叠条按钮，只处理本地展开，不发网络请求） */
+  onExpandHistory?: (type: "one" | "all") => void | Promise<void>;
+  /** 滚动到顶自动翻页回调（服务端加载更早一页，无需手动点击） */
+  onLoadMoreHistory?: () => void | Promise<void>;
 }
 
 type MessageListRef = { scrollToBottom: () => void };
 
 // ─── CollapseBar ──────────────────────────────────────────────────────────────
 
+// 服务端翻页的触发阈值：scrollTop 落在阈值内即自动加载更早一页。
+// 补偿后的 scrollTop 至少是折叠条+一页内容的高度（远大于阈值），不会自我连环触发。
+const AUTO_LOAD_TOP_THRESHOLD = 24;
+
+/** 折叠条：只承担本地折叠展开与翻页 loading 展示；服务端翻页改为滚动到顶自动触发，不再放按钮。 */
 const CollapseBar = ({
   collapsedCount,
   isLoadingMore,
   onExpandOne,
-  onExpandSecondary,
+  onExpandAll,
 }: {
   collapsedCount: number;
   isLoadingMore: boolean;
   onExpandOne: () => void | Promise<void>;
-  onExpandSecondary: () => void | Promise<void>;
+  onExpandAll: () => void | Promise<void>;
 }) => (
   <div className={css["collapse-bar"]}>
     <div className={css["collapse-bar-line"]} />
     <span className={css["collapse-bar-text"]}>
-      {isLoadingMore ? lang.common.loading() : (collapsedCount > 0 ? lang.chat.historyCollapsed(collapsedCount) : lang.chat.moreHistory())}
+      {isLoadingMore ? lang.common.loading() : lang.chat.historyCollapsed(collapsedCount)}
     </span>
-    {!isLoadingMore && (
+    {!isLoadingMore && collapsedCount > 0 && (
       <div className={css["collapse-bar-actions"]}>
         <button className={css["collapse-bar-btn"]} onClick={() => { void onExpandOne(); }}>{lang.chat.expandOne()}</button>
-        <button className={css["collapse-bar-btn"]} onClick={() => { void onExpandSecondary(); }}>
-          {collapsedCount > 0 ? lang.chat.expandAll() : lang.chat.expandTen()}
-        </button>
+        <button className={css["collapse-bar-btn"]} onClick={() => { void onExpandAll(); }}>{lang.chat.expandAll()}</button>
       </div>
     )}
     <div className={css["collapse-bar-line"]} />
@@ -186,7 +191,7 @@ const CollapseBar = ({
 const DEFAULT_ACTION_BAR: ActionBarItem[] = [];
 
 const MessageList = React.forwardRef<MessageListRef, MessageListProps>(
-  function MessageListInner({ messages, showUserMessage = true, agent, toolUI, activeStageText, activeTurnId, finalizing, actionBar, onRetry, onDelete, onExecutePlan, canExecutePlan = true, renderEmpty, renderFooter, collapseCursor, onExpandHistory }, ref) {
+  function MessageListInner({ messages, showUserMessage = true, agent, toolUI, activeStageText, activeTurnId, finalizing, actionBar, onRetry, onDelete, onExecutePlan, canExecutePlan = true, renderEmpty, renderFooter, collapseCursor, onExpandHistory, onLoadMoreHistory }, ref) {
   const resolvedActionBar = actionBar ?? DEFAULT_ACTION_BAR;
   const mainRef = useRef<HTMLElement>(null);
   const scrollerRef = useRef<AutoScroller | null>(null);
@@ -236,19 +241,50 @@ const MessageList = React.forwardRef<MessageListRef, MessageListProps>(
     scrollToBottom: () => scrollerRef.current?.forceScrollToBottom(),
   }), []);
 
+  // 服务端翻页自动加载：仅在本地折叠全部展开（collapsedCount === 0）且有更早分页时启用，
+  // 折叠未展开完就翻页没有意义——翻回来的更早 turn 也会被折叠挡住。
+  const canAutoLoadMore = collapseHasMore && collapsedCount === 0 && !isLoadingMore && !!onLoadMoreHistory;
+  const pendingScrollHeightRef = useRef<number | null>(null);
+  const suppressNextScrollRef = useRef(false);
+
+  const handleMainScroll = useCallback((event: React.UIEvent<HTMLElement>) => {
+    const el = event.currentTarget;
+    // 补偿性 scrollTop 赋值产生的那次 scroll 事件不参与触发判定。
+    if (suppressNextScrollRef.current) {
+      suppressNextScrollRef.current = false;
+      return;
+    }
+    if (!canAutoLoadMore || pendingScrollHeightRef.current !== null) return;
+    if (el.scrollTop > AUTO_LOAD_TOP_THRESHOLD) return;
+    // 记录加载前的 scrollHeight：新页 prepend 后按高度差补偿，视口保持停在原内容上。
+    pendingScrollHeightRef.current = el.scrollHeight;
+    void onLoadMoreHistory?.();
+  }, [canAutoLoadMore, onLoadMoreHistory]);
+
+  // 加载结束后按高度差补偿 scrollTop：新 turn 全部 prepend 在视口上方，不补偿会把视口拽进旧消息里。
+  useEffect(() => {
+    const prevHeight = pendingScrollHeightRef.current;
+    if (prevHeight === null || isLoadingMore) return;
+    pendingScrollHeightRef.current = null;
+    const el = mainRef.current;
+    if (!el || el.scrollHeight === prevHeight) return;
+    suppressNextScrollRef.current = true;
+    el.scrollTop += el.scrollHeight - prevHeight;
+  }, [messages, isLoadingMore]);
+
   return (
-    <main ref={mainRef} className={css["message-list"]}>
+    <main ref={mainRef} className={css["message-list"]} onScroll={handleMainScroll}>
       <div className={css["message-list-inner"]}>
         {messages.length === 0 && renderEmpty ? (
           <div className={css["empty-state"]}>{renderEmpty()}</div>
         ) : (
           <>
-            {(collapsedCount > 0 || collapseHasMore) && (
+            {(collapsedCount > 0 || isLoadingMore) && (
               <CollapseBar
                 collapsedCount={collapsedCount}
                 isLoadingMore={isLoadingMore}
                 onExpandOne={() => onExpandHistory?.("one")}
-                onExpandSecondary={() => onExpandHistory?.(collapsedCount > 0 ? "all" : "ten")}
+                onExpandAll={() => onExpandHistory?.("all")}
               />
             )}
             {messages.map((record, index) => {
@@ -316,6 +352,9 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
   const userAvatar = record.sender?.avatar ?? user?.avatar;
   // 名字与头像都为空时不渲染用户头栏（user 整体不传或 name/avatar 均未配置的场景）
   const shouldShowUserHeader = Boolean(userName || userAvatar);
+  // 没有任何用户内容（无文本、无附件）的 turn 不渲染用户气泡——典型是历史分页
+  // 残段（partialTurn，user 消息在更早分页里），只展示这轮已有的 AI 回复内容。
+  const hasUserContent = Boolean(record.userText?.trim()) || (record.userAttachments?.length ?? 0) > 0;
   // const { copilot } = useChatPanel();
   // const shouldShowCopilotHeader = Boolean(copilot);
   const isPlanRecord = isPlanModeRecord(record);
@@ -405,7 +444,7 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
 
   return (
     <div className={classNames(css["chat-bubble-container"], !isLast && css["chat-bubble-container--history"])}>
-      {showUserMessage && <>
+      {showUserMessage && hasUserContent && <>
       <div className={css["chat-bubble-time"]}>{formatTime(record.startTime)}</div>
       <div className={classNames(css["chat-bubble"], css["user-bubble"])}>
         {shouldShowUserHeader && (

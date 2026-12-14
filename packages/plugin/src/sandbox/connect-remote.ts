@@ -215,6 +215,11 @@ export function connectToRemoteAI(
     sessionHistory.onAttachmentsResolved = () => {
       agentRef.current?.historyManager.markReady();
     };
+    // 同步每次拉页的 hasMore 给 Agent：服务端 messages 默认窗口截断（如 limit=50），
+    // 首屏 markReady 不带 hasMore 的话 UI 不会出现"加载更多"，分页残段也无法合并。
+    sessionHistory.onPageLoaded = (info) => {
+      agentRef.current?.setHistoryHasMore(info.hasMore);
+    };
     const wsHistory = params.history ? new MergedHistory(sessionHistory, params.history) : sessionHistory;
 
     // seed 对应 prompt.js 中 system 之后、用户输入之前的两条动态 user 内容（系统提示词由平台侧固定配置，不重复注入）：

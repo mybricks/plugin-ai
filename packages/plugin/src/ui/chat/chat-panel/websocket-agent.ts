@@ -195,6 +195,8 @@ export class WebSocketAgent {
   private state: AgentRuntimeState = { running: false };
   private readonly getSessionIdForHistory?: () => string | undefined;
   private readonly onSessionReset?: (sessionId: string) => void | Promise<void>;
+  /** 最近一次历史拉页的 hasMore（首屏 load 不经 loadOlderTurns，由 onPageLoaded 回调同步）。 */
+  private historyHasMore: boolean | undefined;
 
   constructor(options: WebSocketAgentOptions, runtime: WebSocketAgentRuntimeOptions = {}) {
     this.options = { ...options, baseUrl: trimRight(options.baseUrl, "/") };
@@ -318,10 +320,20 @@ export class WebSocketAgent {
   getTurnsPage(): { hasMore: boolean; oldestTurnId: string | null } {
     return { hasMore: this.historyManager.getSnapshot().hasMore, oldestTurnId: this.turns[0]?.id ?? null };
   }
+  /** 由 SessionHTTPHistory.onPageLoaded 回调同步最近一次拉页的 hasMore，供首屏 markReady 使用。 */
+  setHistoryHasMore(hasMore: boolean): void {
+    this.historyHasMore = hasMore;
+  }
+
   async loadOlderTurns(limit = 20): Promise<{ turns: TurnRecord[]; hasMore: boolean }> {
-    const before = this.turns[0]?.id;
-    const page = await this.historyManager.loadTurns({ ...(before ? { before } : {}), limit });
+    // 游标取当前最旧 turn 的 id：可能是完整 turn（user 消息 id），也可能是上一页
+    // 留下的残段 turn（首条孤儿消息 id）——两者都是消息 id 的稳定编码。
+    const head = this.turns[0];
+    const page = await this.historyManager.loadTurns({ ...(head ? { before: head.id } : {}), limit });
     if (!page) return { turns: [], hasMore: false };
+    // 残段占位（partialTurn）：更早分页已把它的 user 消息带回来并在 History 层完成
+    // 合并（合并结果以 user 消息 id 命名），占位 turn 必须移除，否则同内容出现两次。
+    if (head?.partialTurn) this.turns.shift();
     const known = new Set(this.turns.map((turn) => turn.id));
     const older = page.turns.filter((turn) => !known.has(turn.id));
     this.turns.unshift(...older);
@@ -341,7 +353,9 @@ export class WebSocketAgent {
       if (result) {
         const known = new Set(this.turns.map((turn) => turn.id));
         this.turns.unshift(...result.turns.filter((turn) => !known.has(turn.id)));
-        this.historyManager.markReady();
+        // hasMore 由 onPageLoaded 回调在 load 过程中同步进来；服务端窗口默认截断，
+        // 不透传它 UI 就不会出现"加载更多"，残段也就永远没机会合并。
+        this.historyManager.markReady({ hasMore: this.historyHasMore });
       }
     } catch (error) {
       console.warn("[WebSocketAgent] history load failed:", error);
@@ -462,6 +476,11 @@ export class WebSocketAgent {
     if (this.blockIfDisabled()) return;
     const index = this.turns.findIndex((item) => item.id === turnId);
     if (index === -1) return;
+    // 残段 turn（partialTurn）没有 user 消息，重试等于发空消息；直接忽略。
+    if (!this.turns[index].userText?.trim()) {
+      console.warn(`[WebSocketAgent] retry skipped: turn ${turnId} has no user message`);
+      return;
+    }
     const [turn] = this.turns.splice(index, 1);
     // 历史还原的 turn 携带 userFormattedText(原始组装文本):展示用 userText,
     // 模型消息用组装文本,避免重发 [[chip:]] 占位符或把组装文本当展示文本。

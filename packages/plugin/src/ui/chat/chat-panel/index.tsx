@@ -291,18 +291,16 @@ const ChatPanel = forwardRef<ChatPanelRef, ChatPanelProps>(({
     onExpandHistory: onExpandHistoryBase,
   } = useHistoryCollapse(messages, maxHistoryIters);
 
-  const onExpandHistory = useCallback(async (type: "one" | "all" | "ten") => {
-    if (isLoadingMore) return;
+  // 折叠条只承担本地展开交互；服务端翻页改为列表滚动到顶时自动触发（onLoadMoreHistory）。
+  const onExpandHistory = useCallback(async (type: "one" | "all") => {
     const collapsedCount = collapseCursor?.visibleStartIndex ?? 0;
+    if (collapsedCount > 0) onExpandHistoryBase(type);
+  }, [collapseCursor?.visibleStartIndex, onExpandHistoryBase]);
 
-    // 当前页还有折叠内容时，只在本地展开；展开完后才向历史源请求更早记录。
-    if (collapsedCount > 0) {
-      onExpandHistoryBase(type === "one" ? "one" : "all");
-      return;
-    }
-
-    if (hasMore) await chatAgent.loadMoreHistory(type === "one" ? 1 : 10);
-  }, [chatAgent, collapseCursor?.visibleStartIndex, hasMore, isLoadingMore, onExpandHistoryBase]);
+  const onLoadMoreHistory = useCallback(async () => {
+    if (isLoadingMore || !hasMore) return;
+    await chatAgent.loadMoreHistory(50);
+  }, [chatAgent, hasMore, isLoadingMore]);
 
   useImperativeHandle(ref, () => ({
     focus: () => {
@@ -471,6 +469,7 @@ const ChatPanel = forwardRef<ChatPanelRef, ChatPanelProps>(({
               renderFooter={scrollWithSender ? () => <>{runningBarNode}{inputAreaNode}</> : undefined}
               collapseCursor={collapseCursor ? { ...collapseCursor, hasMore, isLoadingMore } : (hasMore ? { visibleStartIndex: 0, collapsedCount: 0, hasMore, isLoadingMore } : undefined)}
               onExpandHistory={onExpandHistory}
+              onLoadMoreHistory={onLoadMoreHistory}
             />
           </div>
           {scrollWithSender ? null : <>{runningBarNode}{inputAreaNode}</>}
