@@ -1332,7 +1332,7 @@ export class WebSocketAgent {
     const token = this.sessionToken;
     if (!sessionId || !token) return;
     try {
-      await fetch(`${this.options.baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
+      await fetch(`${this.options.baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/delete/messages `, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
