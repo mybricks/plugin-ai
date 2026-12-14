@@ -504,9 +504,11 @@ export class WebSocketAgent {
 
   async clearHistory(): Promise<void> {
     if (this.blockIfDisabled()) return;
+    // 先关远程会话：失败（如 SESSION_BUSY 生成/清理中）则本地会话保留不动，抛接口原始错误供 UI 提示
+    if (!(await this.closeSession())) {
+      throw new Error(this.closeSessionError ?? "清除会话失败，稍后重试");
+    }
     this.turns.splice(0, this.turns.length);
-    // 关闭远程会话（用会话自身 token），再清空本地通道与缓存。
-    void this.closeSession();
     this.expirePendingWsCalls("会话已清空，工具调用已失效");
     this.socket?.close(1000);
     this.socket = null;
@@ -1327,16 +1329,30 @@ export class WebSocketAgent {
    * 主动关闭 MCP 会话。鉴权必须使用该会话自己的 token（创建会话时返回），
    * 用 apiKey 会得到 401。调用后通道以 4003 断开、token 作废。
    */
-  private async closeSession(): Promise<void> {
+  /** 最近一次 closeSession 失败原因（接口 error.message / HTTP 状态），供 clearHistory 透传给 UI */
+  private closeSessionError: string | undefined;
+
+  private async closeSession(): Promise<boolean> {
     const sessionId = this.sessionId;
     const token = this.sessionToken;
-    if (!sessionId || !token) return;
+    this.closeSessionError = undefined;
+    if (!sessionId || !token) return true;
     try {
-      await fetch(`${this.options.baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/delete/messages `, {
+      // 网关鉴权：Authorization 走会话 token；token/session 头随其他接口同口径实时取值
+      const resp = await fetch(`${this.options.baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/delete/messages `, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { ...this.buildAuthHeaders() },
       });
-    } catch { /* best-effort */ }
+      if (resp.ok) return true;
+      // SESSION_BUSY 等业务拒绝（非 2xx）→ 远程会话仍在，透传接口原始 message 供 UI 提示
+      const body = (await resp.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
+      this.closeSessionError = body?.error?.message ?? body?.message ?? `HTTP ${resp.status}`;
+      return false;
+    } catch (e) {
+      // 网络/网关不可达 → 远程状态未知，按未清除处理（本地保留，可重试）
+      this.closeSessionError = (e as Error)?.message ?? "网络异常";
+      return false;
+    }
   }
 
   private finishTurn(turn: TurnRecord, status: "success" | "abort" | "error", error?: any): void {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, createElement } from "react";
+import { message as antdMessage } from "antd";
 import { context } from "../../../context";
 import { chipRegistry } from "../../../sandbox/setup";
 import type { QueueItem } from "../../../context/queue";
@@ -274,7 +275,13 @@ function useAgentSession({ agent, disabled = false, onTurnStart, onTurnEnd, reso
 
   const clear = useCallback(async () => {
     if (!agent || isDisabled) return;
-    await agent.clearHistory();
+    try {
+      await agent.clearHistory();
+    } catch (e) {
+      // 远程未清成（如会话有正在进行的生成/清理）：本地会话已保留，提示原因即可
+      antdMessage.error((e as Error)?.message ?? "清除会话失败，稍后重试");
+      return;
+    }
     submissions.reset();
     clearSession();
   }, [agent, clearSession, isDisabled, submissions]);
