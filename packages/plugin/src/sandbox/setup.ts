@@ -241,6 +241,7 @@ declare global {
 export interface SetupSandboxParams {
   clientConnectPort?: number;
   getDesignerSnapshot?: () => Promise<unknown>;
+  skillAgent?: { onSave?: () => Promise<string> };
   createAgent?: import("./connect-shared").CreateAgent;
   mcp?: McpBridgeOptions;
   requestAsStream: RequestAsStreamFn;
@@ -302,7 +303,7 @@ export interface SetupSandboxParams {
  * 挂载 window._sandbox_（connectToAI / helpers / config）。
  */
 export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController {
-  const { createAgent, clientConnectPort, getDesignerSnapshot, requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles, skills, plugins, promptSections, tools, availableLibraries, themes, componentRuntime, disallowedDebugEnvs, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, onDisabledRequest, history, remoteAgent, sender } = params;
+  const { createAgent, clientConnectPort, getDesignerSnapshot, skillAgent, requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles, skills, plugins, promptSections, tools, availableLibraries, themes, componentRuntime, disallowedDebugEnvs, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, onDisabledRequest, history, remoteAgent, sender } = params;
   const resolvedConfigDirName = configDirName ?? DEFAULT_CONFIG_DIR_NAME;
   // 空数组与某些应用产生的 App 空文件组合都视为无效快照，本地与远程 Agent 均不读取。
   const syncableInitialFiles = getSyncableInitialFiles(initialFiles);
@@ -357,7 +358,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
           promptSections: agentRuntimeRefs.get(key)?.current?.promptSections ?? promptSections,
           codeRules, designRules,
           libraries: config.designer ? await config.designer.getEffectiveLibraries() : [],
-        }), getDesignerSnapshot);
+        }), getDesignerSnapshot, skillAgent);
       }
       if (params.mcp) {
         attachMcp ??= createMcpAttach(params.mcp, pluginParams);

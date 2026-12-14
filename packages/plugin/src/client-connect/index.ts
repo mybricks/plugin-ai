@@ -11,7 +11,7 @@ type ToolAgent = { initializePlugins?: () => Promise<unknown>; getTools?: () => 
 const excluded = (name: string) => name === 'init-project' || name === 'ask_questions' || /sub[-_]?agent/i.test(name) || name.startsWith('__');
 
 /** Independent transport for exposing the current designer's tools. */
-export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>): () => void {
+export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }): () => void {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new Error('clientConnect.port must be an integer between 1 and 65535');
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -78,6 +78,11 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
             let result: unknown;
             if (message.type === 'system') result = { tools: await refreshTools(), skills: await getSkills() };
             else if (message.type === 'development-guide') result = await getGuide();
+            else if (message.type === 'save') {
+              if (!skillAgent?.onSave) throw new Error('当前设计器不支持保存');
+              result = await skillAgent.onSave();
+              if (typeof result !== 'string') throw new Error('保存结果格式无效');
+            }
             else if (message.type === 'snapshot') {
               if (!getSnapshot) throw new Error('当前设计器不支持获取保存快照');
               result = await getSnapshot();
@@ -121,9 +126,9 @@ export function getClientConnectPort(): number | undefined {
 
 // 每个页面只维护当前设计器的连接。
 let stopCurrentClient: (() => void) | undefined;
-export function connectCurrentClient(port: number, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>): () => void {
+export function connectCurrentClient(port: number, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }): () => void {
   stopCurrentClient?.();
-  const stopConnection = connectClient({ port }, agent, ready, getGuide, getSnapshot);
+  const stopConnection = connectClient({ port }, agent, ready, getGuide, getSnapshot, skillAgent);
   const stop = () => {
     window.removeEventListener('pagehide', stop);
     stopConnection();

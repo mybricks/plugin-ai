@@ -156,6 +156,8 @@ interface BackendFileModules extends FileModules {
 export interface PluginAIParams {
   createAgent?: import("./sandbox/connect-shared").CreateAgent;
   getDesignerSnapshot?: () => Promise<unknown>;
+  /** 宿主提供给 Skill Agent 的能力。 */
+  skillAgent?: { onSave?: () => Promise<string> };
   /** Optional connection to an explicitly configured Node MCP bridge. */
   mcp?: import("./mcp/browser-bridge").McpBridgeOptions;
   name?: string;
@@ -287,6 +289,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     user,
     createAgent: inputCreateAgent,
     getDesignerSnapshot,
+    skillAgent,
     key: pluginKey,
     onRequest,
     onUpload,
@@ -428,6 +431,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     createAgent,
     clientConnectPort,
     getDesignerSnapshot,
+    skillAgent,
     mcp,
     requestAsStream,
     llmPluginKey: pluginKey,
