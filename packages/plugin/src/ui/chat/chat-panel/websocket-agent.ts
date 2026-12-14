@@ -1334,9 +1334,8 @@ export class WebSocketAgent {
 
   private async closeSession(): Promise<boolean> {
     const sessionId = this.sessionId;
-    const token = this.sessionToken;
     this.closeSessionError = undefined;
-    if (!sessionId || !token) return true;
+    if (!sessionId) return true;
     try {
       // 网关鉴权：Authorization 走会话 token；token/session 头随其他接口同口径实时取值
       const resp = await fetch(`${this.options.baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/delete/messages `, {
