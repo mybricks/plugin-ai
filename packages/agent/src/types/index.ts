@@ -310,6 +310,14 @@ export interface ToolCallRecord {
  * 用于在多轮对话中精确重建 messages（包含 tool_calls / tool 角色消息）。
  */
 export interface TurnRecord {
+  /**
+   * 历史分页残段标记：仅由 SessionHTTPHistory 历史还原产生。
+   * 服务端 messages 接口按条数分页，窗口可能切在某个 turn 中间——页首的
+   * assistant/tool 消息找不到 user 锚点时，用本标记建成"残段 turn"上屏
+   * （userText 为空串）；翻到更早分页拿到 user 消息后，Agent 把残段合并进
+   * 对应 turn 并移除占位。完整 turn（含合并结果）不会有此标记。
+   */
+  partialTurn?: boolean;
   /** 本轮唯一 ID */
   id: string;
   /** 用户发起本轮的时间（Unix ms） */
