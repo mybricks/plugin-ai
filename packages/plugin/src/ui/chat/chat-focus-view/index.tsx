@@ -102,7 +102,7 @@ const ChatFocusView = ({
     });
   };
 
-  const onAppendToChat = (event?: React.MouseEvent) => {
+  const onAppendToChat = async (event?: React.MouseEvent) => {
     event?.preventDefault();
     event?.stopPropagation();
 
@@ -112,7 +112,8 @@ const ChatFocusView = ({
     if (!message.trim()) return;
 
     // 先确保 AI 面板已打开，再插入 chip + 文本
-    ensureAIPanelOpen(comId).then(() => {
+    await ensureAIPanelOpen(comId);
+    {
       const chip = createDomChip(focusParams);
       const suffix = message.trim() ? `${message}` : "";
       const panelInput = context.getInput(comId);
@@ -123,15 +124,13 @@ const ChatFocusView = ({
       const prefix = panelInput?.message?.trim() && !isPanelDefaultFocusContent ? "\n" : "";
 
       // appendInput 内部会解析 [[chip:id]] 并从 meta.chips 取实例渲染成 chip span
-      context.appendInput(comId, {
+      const appended = await context.appendInput(comId, {
         message: `${prefix}${lang.chat.focusReference(`[[chip:${chip.id}]]`, suffix)}${getPluginLocale() === "en" ? ";" : "；"}`,
         meta: { chips: [chip] },
         animation: true,
       });
-    });
-
-    // 清空输入框，方便用户继续追加更多内容
-    senderRef.current?.clear();
+      if (appended) senderRef.current?.clear();
+    }
   };
 
   const renderActionPrefix: SenderProps["renderActionPrefix"] = ({ hasInput, disabled }) => (

@@ -57,6 +57,7 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
 
   const [currentComId, setCurrentComId] = useState<string | undefined>(undefined);
   const [instances, setInstances] = useState<ComInstance[]>([]);
+  const [, setAgentRevision] = useState(0);
   const contextDisabled = usePluginDisabled();
   const panelRefs = useRef(new Map<string, ChatPanelRef | null>());
   const currentComIdRef = useRef<string | undefined>(undefined);
@@ -170,6 +171,7 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
       appendFocusChipIfNeeded(focus);
     });
     const unAgentComId = context.events.on("agentComId", (comId: string) => {
+      setAgentRevision((revision) => revision + 1);
       if (!context.currentFocus && !currentComIdRef.current) {
         ensureInstance(comId, { comId, title: "页面" });
       }
@@ -223,7 +225,7 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
     <div className={classNames(css["chat-panel-list"], css[`size-${size}`], className)} style={style}>
       {/* 每个 comId 对应一个独立 ChatPanel 实例 */}
       {instances.map(({ comId, focusSnapshot }) => {
-        const agentKey = context.getAgentKey(comId);
+        const agentKey = context.resolveAgentKey(comId);
         const agent = context.agentMap.get(agentKey);
         return (
           <div

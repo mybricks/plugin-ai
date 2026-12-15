@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import classNames from "classnames";
 import { Sender, SenderRef, SenderProps } from "../../components/sender";
 import { context } from "../../../context";
@@ -175,7 +175,9 @@ export interface ComChatStartViewProps extends Omit<ChatStartViewProps, "agent">
 }
 
 const ComChatStartView = ({ comId, ...rest }: ComChatStartViewProps) => {
-  const agentKey = context.getAgentKey(comId);
+  const [, setAgentRevision] = useState(0);
+  useEffect(() => context.events.on("agentComId", () => setAgentRevision((revision) => revision + 1)), []);
+  const agentKey = context.resolveAgentKey(comId);
   const agent = context.agentMap.get(agentKey);
   return <ChatStartView agent={agent} comId={comId} onUpload={context.pluginParams.onUpload} {...rest} />;
 };

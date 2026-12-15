@@ -7,6 +7,8 @@ import type { SenderRef } from "../ui/components/sender";
 import { PluginAIKVStore } from "./kv";
 import { ModelSelectionController } from "../model-selection";
 import { lang } from "../i18n";
+import { clientAgentAppend, showClientAgentError } from "../client-connect/client-agent";
+import { chipRegistry } from "../sandbox/chip-registry";
 
 type SenderInputValue = ReturnType<SenderRef["getInput"]>;
 
@@ -73,6 +75,12 @@ class Context {
    * agent 在 plugin 侧统一管理，保证按 comId 复用
    */
   agentMap = new Map<string, any>();
+  /** 优先匹配组件；只有一个 agent 时允许其他组件共享它。 */
+  resolveAgentKey(comId?: string): string {
+    const key = this.getAgentKey(comId);
+    if (this.agentMap.has(key) || this.agentMap.size !== 1) return key;
+    return this.agentMap.keys().next().value ?? key;
+  }
   /** Host-owned V1 sandbox façades used by plugin UI integrations. */
   sandboxMap = new Map<string, any>();
   understandAnyUI = new Map<string, (React.ComponentType<{ bindingTo?: string; disabled?: boolean; Sender?: React.ComponentType<any>; Modal?: React.ComponentType<any>; setTitle?: (title: string) => void; hintAtZones?: (hint?: { selector: string | string[]; title: string }) => void }> & { getInfo?: (params: { id?: string }) => Promise<{ title?: string; description?: string } | undefined> })>();
@@ -155,8 +163,19 @@ class Context {
    * - string / SendToAgentParams：纯文本追加
    * - { message, meta }：message 中可含 [[chip:id]] 占位符，meta.chips 提供实例数据
    */
-  appendInput(comId: string, input: string | SendToAgentParams | { message: string; meta?: { chips?: import("../../../agent/src").ChatChipInstance[] }; animation?: boolean }) {
+  async appendInput(comId: string, input: string | SendToAgentParams | { message: string; meta?: { chips?: import("../../../agent/src").ChatChipInstance[] }; animation?: boolean }): Promise<boolean> {
+    if (this.pluginParams.clientConnectPort !== undefined && window.parent !== window) {
+      const params = typeof input === "string" ? { message: input } : input;
+      const formatted = chipRegistry.formatRequestParams(params);
+      try {
+        if (await clientAgentAppend({ ...params, message: formatted.modelMessage })) return true;
+      } catch (error) {
+        showClientAgentError(error);
+        return false;
+      }
+    }
     this.events.emit("appendInput", { comId, input });
+    return true;
   }
 
   // ─── 输入框草稿读取 ────────────────────────────────────────────────────────
