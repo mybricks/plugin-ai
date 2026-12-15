@@ -10,6 +10,7 @@ import {
   ENABLE_EDIT_CHANGE_STATS,
   replaceInContent,
 } from "./replace";
+import { withFileLocks } from "../file-op-lock";
 
 export const EDIT_TOOL_NAME = "edit_file";
 /** Used by countPrevFailures to identify multi_edit tool calls (avoids circular import) */
@@ -123,59 +124,83 @@ export function createEditTool(sandbox: AgentSandbox): Tool {
       params: { path: string; old_str: string; new_str: string; replace_all?: boolean },
       ctx?: ToolExecutionContext,
     ): Promise<ToolResult> {
-      const file = await sandbox.files.read(params.path);
-      if (!file) {
-        throw new ToolValidationError(fileNotFoundMessage(params.path));
-      }
+      // 读 → 写临界区按 path 排队：外部编排层并发派发同文件编辑时，
+      // 后到的调用仍能读到前一个的写入结果，不丢 hunk（见 file-op-lock.ts）
+      return withFileLocks([params.path], async () => {
+        let file = await sandbox.files.read(params.path);
+        if (!file) {
+          throw new ToolValidationError(fileNotFoundMessage(params.path));
+        }
 
-      const result = replaceInContent(file.content, params.old_str, params.new_str, params.replace_all ?? false);
-      if (!result.ok) {
-        throw new ToolValidationError(
-          appendActionHint(result.message ?? "Replace failed", ctx, params.path, params.old_str)
-        );
-      }
+        let result = replaceInContent(file.content, params.old_str, params.new_str, params.replace_all ?? false);
+        if (!result.ok) {
+          throw new ToolValidationError(
+            appendActionHint(result.message ?? "Replace failed", ctx, params.path, params.old_str)
+          );
+        }
 
-      try {
-        await sandbox.files.write({ path: params.path, content: result.newContent! });
-      } catch (err) {
-        throw new ToolValidationError(`Failed to edit ${params.path}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      // 检查 old_str 行数是否过少
-      const warnings: string[] = [];
-      const fileLines = countLines(file.content);
-      const oldStrLines = countLines(params.old_str);
-      if (fileLines >= 3 && oldStrLines < 3 && params.old_str) {
-        // 短上下文替换更容易误命中；必须要求模型重新读取受影响文件核验，勿删除此提示。
-        warnings.push(
-          `Warning: old_str has only ${oldStrLines} line(s) (recommended: 3+ lines). Please read the affected file to verify changes.`
-        );
-      }
-      if (result.strategy === "insert") {
-        warnings.push("Warning: whole-file replacement was used. Please read the affected file to verify changes.");
-      } else if (result.strategy !== "exact") {
-        warnings.push("Warning: non-exact matching was used. Please read the affected file to verify changes.");
-      }
+        // 乐观并发核对：进程内锁挡得住同进程并发，挡不住跨进程并发派发
+        // （外部编排层把同批调用发进多个隔离上下文）。写前重读一次，内容相比
+        // 自己的底稿有变化，说明有其他写入者，以最新内容重算替换再写；
+        // 重算失败（old_str 已不在最新内容里）响亮报错，绝不静默覆盖。
+        let latest = await sandbox.files.read(params.path);
+        let rebases = 0;
+        while (latest && latest.content !== file.content && rebases < 3) {
+          const rebased = replaceInContent(latest.content, params.old_str, params.new_str, params.replace_all ?? false);
+          if (!rebased.ok) {
+            throw new ToolValidationError(
+              appendActionHint(rebased.message ?? "Replace failed", ctx, params.path, params.old_str)
+            );
+          }
+          file = latest;
+          result = rebased;
+          latest = await sandbox.files.read(params.path);
+          rebases += 1;
+        }
 
-      const replacementSummary = result.replacementCount && result.replacementCount > 1
-        ? ` (${result.replacementCount} replacements)`
-        : "";
-      const changeStats = calculateLineChangeStats(file.content, result.newContent!);
-      const changeSummary = ENABLE_EDIT_CHANGE_STATS
-        ? ` +${changeStats.added} -${changeStats.removed}`
-        : "";
-      let output = `Success. Updated file:\nM ${params.path}${changeSummary}${replacementSummary}`;
-      if (warnings.length > 0) {
-        output = `${output}\n${warnings.join("\n")}`;
-      }
+        try {
+          await sandbox.files.write({ path: params.path, content: result.newContent! });
+        } catch (err) {
+          throw new ToolValidationError(`Failed to edit ${params.path}: ${err instanceof Error ? err.message : String(err)}`);
+        }
 
-      return {
-        output,
-        metadata: {
-          path: params.path,
-          strategy: result.strategy,
-          replaceAll: params.replace_all ?? false,
-        },
-      };
+        // 检查 old_str 行数是否过少
+        const warnings: string[] = [];
+        const fileLines = countLines(file.content);
+        const oldStrLines = countLines(params.old_str);
+        if (fileLines >= 3 && oldStrLines < 3 && params.old_str) {
+          // 短上下文替换更容易误命中；必须要求模型重新读取受影响文件核验，勿删除此提示。
+          warnings.push(
+            `Warning: old_str has only ${oldStrLines} line(s) (recommended: 3+ lines). Please read the affected file to verify changes.`
+          );
+        }
+        if (result.strategy === "insert") {
+          warnings.push("Warning: whole-file replacement was used. Please read the affected file to verify changes.");
+        } else if (result.strategy !== "exact") {
+          warnings.push("Warning: non-exact matching was used. Please read the affected file to verify changes.");
+        }
+
+        const replacementSummary = result.replacementCount && result.replacementCount > 1
+          ? ` (${result.replacementCount} replacements)`
+          : "";
+        const changeStats = calculateLineChangeStats(file.content, result.newContent!);
+        const changeSummary = ENABLE_EDIT_CHANGE_STATS
+          ? ` +${changeStats.added} -${changeStats.removed}`
+          : "";
+        let output = `Success. Updated file:\nM ${params.path}${changeSummary}${replacementSummary}`;
+        if (warnings.length > 0) {
+          output = `${output}\n${warnings.join("\n")}`;
+        }
+
+        return {
+          output,
+          metadata: {
+            path: params.path,
+            strategy: result.strategy,
+            replaceAll: params.replace_all ?? false,
+          },
+        };
+      });
     },
   };
 }

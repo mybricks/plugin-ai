@@ -6,6 +6,7 @@ import { checkMultiWriteFilePermission } from "../../../mode-manager";
 import { WRITE_TOOL_NAME } from "../write";
 import { EDIT_TOOL_NAME } from "../edit";
 import { MULTI_EDIT_TOOL_NAME } from "../multi-edit";
+import { withFileLocks } from "../file-op-lock";
 
 export const MULTI_WRITE_TOOL_NAME = "multi_write";
 
@@ -61,27 +62,30 @@ IMPORTANT: All string values must use raw Unicode characters. Never escape any c
       checkMultiWriteFilePermission(params, ctx);
     },
     async execute(params: { files: Array<{ path: string; content: string }> }): Promise<ToolResult> {
-      try {
-        await sandbox.files.writeFiles(params.files);
-      } catch (err) {
-        throw new ToolValidationError(
-          `Failed to write files: ${err instanceof Error ? err.message : String(err)}`
-        );
-      }
+      // 与 edit_file / multi_edit 共享 per-path 写锁（见 file-op-lock.ts）
+      return withFileLocks(params.files.map((f) => f.path), async () => {
+        try {
+          await sandbox.files.writeFiles(params.files);
+        } catch (err) {
+          throw new ToolValidationError(
+            `Failed to write files: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
 
-      const summaries = params.files.map((f) => {
-        const lineCount = f.content.split("\n").length;
-        return { path: f.path, lineCount };
+        const summaries = params.files.map((f) => {
+          const lineCount = f.content.split("\n").length;
+          return { path: f.path, lineCount };
+        });
+
+        const output = summaries
+          .map((s) => `${s.path} (${s.lineCount} lines)`)
+          .join("\n");
+
+        return {
+          output: `Files written:\n${output}`,
+          metadata: { files: summaries },
+        };
       });
-
-      const output = summaries
-        .map((s) => `${s.path} (${s.lineCount} lines)`)
-        .join("\n");
-
-      return {
-        output: `Files written:\n${output}`,
-        metadata: { files: summaries },
-      };
     },
   };
 }

@@ -11,6 +11,7 @@ import {
   ENABLE_EDIT_CHANGE_STATS,
   replaceInContent,
 } from "../edit/replace";
+import { withFileLocks } from "../file-op-lock";
 
 export const MULTI_EDIT_TOOL_NAME = "multi_edit";
 
@@ -126,133 +127,184 @@ export function createMultiEditTool(sandbox: AgentSandbox): Tool {
       params: { edits: Array<{ path: string; old_str: string; new_str: string; replace_all?: boolean }> },
       ctx?: ToolExecutionContext,
     ): Promise<ToolResult> {
-      const fileMap = new Map((await sandbox.files.readFiles(
-        Array.from(new Set(params.edits.map((edit) => edit.path)))
-      )).map((file) => [file.path, file.content] as const));
-      const originalFileMap = new Map(fileMap);
+      // 读 → 写临界区按涉及 path 排队（多路径按序获取防死锁），
+      // 避免与并发派发的其他写类调用互相覆盖（见 file-op-lock.ts）
+      return withFileLocks(params.edits.map((edit) => edit.path), async () => {
+        const fileMap = new Map((await sandbox.files.readFiles(
+          Array.from(new Set(params.edits.map((edit) => edit.path)))
+        )).map((file) => [file.path, file.content] as const));
+        const originalFileMap = new Map(fileMap);
 
-      // 对每个编辑操作执行替换
-      // 用 Map 存储，确保同一路径只保留最终版本
-      const updates = new Map<string, string>();
-      const results: Array<{
-        path: string;
-        strategy?: string;
-        error?: string;
-        errorCode?: string;
-      }> = [];
+        // 对每个编辑操作执行替换
+        // 用 Map 存储，确保同一路径只保留最终版本
+        const updates = new Map<string, string>();
+        const results: Array<{
+          path: string;
+          strategy?: string;
+          error?: string;
+          errorCode?: string;
+        }> = [];
 
-      for (const edit of params.edits) {
-        const content = fileMap.get(edit.path);
-        if (content === undefined) {
-          results.push({
-            path: edit.path,
-            error: fileNotFoundMessage(edit.path),
-            errorCode: "FILE_NOT_FOUND",
-          });
-          continue;
+        for (const edit of params.edits) {
+          const content = fileMap.get(edit.path);
+          if (content === undefined) {
+            results.push({
+              path: edit.path,
+              error: fileNotFoundMessage(edit.path),
+              errorCode: "FILE_NOT_FOUND",
+            });
+            continue;
+          }
+
+          const result = replaceInContent(content, edit.old_str, edit.new_str, edit.replace_all ?? false);
+          if (!result.ok) {
+            results.push({
+              path: edit.path,
+              error: appendActionHint(result.message ?? "Replace failed", ctx, edit.path, edit.old_str),
+              errorCode: result.error ?? "EDIT_FAILED",
+            });
+            continue;
+          }
+
+          // 更新 fileMap 以支持对同一文件的多次编辑
+          fileMap.set(edit.path, result.newContent!);
+          updates.set(edit.path, result.newContent!);
+          results.push({ path: edit.path, strategy: result.strategy });
         }
 
-        const result = replaceInContent(content, edit.old_str, edit.new_str, edit.replace_all ?? false);
-        if (!result.ok) {
-          results.push({
-            path: edit.path,
-            error: appendActionHint(result.message ?? "Replace failed", ctx, edit.path, edit.old_str),
-            errorCode: result.error ?? "EDIT_FAILED",
-          });
-          continue;
+        // 批量写入成功的编辑（部分成功也写入）
+        if (updates.size > 0) {
+          // 乐观并发核对：进程内锁挡不住跨进程并发派发，写前重读各文件，
+          // 若相对快照已被外部修改，以最新内容为底稿重算该文件上成功的替换序列；
+          // 重算失败（锚点已不在最新内容里）则该文件的编辑全部标记失败并跳过写入，
+          // 响亮报错，绝不静默覆盖外部改动。
+          const successfulEditsByPath = new Map<string, Array<{ old_str: string; new_str: string; replace_all: boolean }>>();
+          for (let i = 0; i < params.edits.length; i++) {
+            if (results[i]?.error) continue;
+            const edit = params.edits[i];
+            const list = successfulEditsByPath.get(edit.path) ?? [];
+            list.push({ old_str: edit.old_str, new_str: edit.new_str, replace_all: edit.replace_all ?? false });
+            successfulEditsByPath.set(edit.path, list);
+          }
+          const concurrentModified = new Set<string>();
+          const filesToWrite: Array<{ path: string; content: string }> = [];
+          for (const [path, content] of updates) {
+            const freshList = await sandbox.files.readFiles([path]);
+            const fresh = freshList.find((f) => f.path === path);
+            const original = originalFileMap.get(path)!;
+            if (fresh && fresh.content !== original) {
+              let recomputed = fresh.content;
+              let failed = false;
+              for (const step of successfulEditsByPath.get(path) ?? []) {
+                const stepResult = replaceInContent(recomputed, step.old_str, step.new_str, step.replace_all);
+                if (!stepResult.ok) {
+                  failed = true;
+                  break;
+                }
+                recomputed = stepResult.newContent!;
+              }
+              if (failed) {
+                concurrentModified.add(path);
+                continue;
+              }
+              filesToWrite.push({ path, content: recomputed });
+            } else {
+              filesToWrite.push({ path, content });
+            }
+          }
+          if (concurrentModified.size > 0) {
+            for (let i = 0; i < params.edits.length; i++) {
+              const edit = params.edits[i];
+              if (!concurrentModified.has(edit.path) || results[i]?.error) continue;
+              results[i].error = `File changed concurrently; old_str no longer found on latest content of ${edit.path}. Read the latest content and retry.`;
+              results[i].errorCode = "CONCURRENT_MODIFICATION";
+            }
+          }
+          if (filesToWrite.length > 0) {
+            try {
+              await sandbox.files.writeFiles(filesToWrite);
+            } catch (err) {
+              throw new ToolValidationError(
+                `Failed to apply edits: ${err instanceof Error ? err.message : String(err)}`
+              );
+            }
+          }
         }
 
-        // 更新 fileMap 以支持对同一文件的多次编辑
-        fileMap.set(edit.path, result.newContent!);
-        updates.set(edit.path, result.newContent!);
-        results.push({ path: edit.path, strategy: result.strategy });
-      }
-
-      // 批量写入成功的编辑（部分成功也写入）
-      if (updates.size > 0) {
-        const filesToWrite = Array.from(updates.entries()).map(([path, content]) => ({ path, content }));
-        try {
-          await sandbox.files.writeFiles(filesToWrite);
-        } catch (err) {
-          throw new ToolValidationError(
-            `Failed to apply edits: ${err instanceof Error ? err.message : String(err)}`
-          );
+        const succeeded = results.filter((r) => !r.error);
+        const errors = results.filter((r) => r.error);
+        const shortOldStrPaths = new Set<string>();
+        for (let index = 0; index < params.edits.length; index++) {
+          const edit = params.edits[index];
+          if (results[index]?.error || !edit.old_str) continue;
+          const fileContent = fileMap.get(edit.path);
+          if (fileContent && countLines(fileContent) >= 3 && countLines(edit.old_str) < 3) {
+            shortOldStrPaths.add(edit.path);
+          }
         }
-      }
 
-      const succeeded = results.filter((r) => !r.error);
-      const errors = results.filter((r) => r.error);
-      const shortOldStrPaths = new Set<string>();
-      for (let index = 0; index < params.edits.length; index++) {
-        const edit = params.edits[index];
-        if (results[index]?.error || !edit.old_str) continue;
-        const fileContent = fileMap.get(edit.path);
-        if (fileContent && countLines(fileContent) >= 3 && countLines(edit.old_str) < 3) {
-          shortOldStrPaths.add(edit.path);
+        const succeededPaths = Array.from(new Set(succeeded.map((result) => result.path)));
+        const changeStatsByPath = new Map(
+          succeededPaths.map((path) => [
+            path,
+            calculateLineChangeStats(originalFileMap.get(path)!, fileMap.get(path)!),
+          ] as const)
+        );
+        const failedByPath = new Map<string, string[]>();
+        for (const result of errors) {
+          const messages = failedByPath.get(result.path) ?? [];
+          const message = result.error ?? "Edit failed";
+          if (!messages.includes(message)) messages.push(message);
+          failedByPath.set(result.path, messages);
         }
-      }
 
-      const succeededPaths = Array.from(new Set(succeeded.map((result) => result.path)));
-      const changeStatsByPath = new Map(
-        succeededPaths.map((path) => [
-          path,
-          calculateLineChangeStats(originalFileMap.get(path)!, fileMap.get(path)!),
-        ] as const)
-      );
-      const failedByPath = new Map<string, string[]>();
-      for (const result of errors) {
-        const messages = failedByPath.get(result.path) ?? [];
-        const message = result.error ?? "Edit failed";
-        if (!messages.includes(message)) messages.push(message);
-        failedByPath.set(result.path, messages);
-      }
-
-      const lines: string[] = [];
-      if (succeededPaths.length > 0 && errors.length === 0) {
-        lines.push("Success. Updated the following files:");
-      } else if (succeededPaths.length > 0) {
-        lines.push("Partial success. Updated:");
-      } else {
-        lines.push("No edits applied.");
-      }
-
-      for (const path of succeededPaths) {
-        const stats = changeStatsByPath.get(path)!;
-        const changeSummary = ENABLE_EDIT_CHANGE_STATS
-          ? ` +${stats.added} -${stats.removed}`
-          : "";
-        lines.push(`M ${path}${changeSummary}`);
-      }
-
-      if (failedByPath.size > 0) {
-        lines.push("Failed:");
-        for (const [path, messages] of failedByPath) {
-          lines.push(`${path}: ${messages.join("; ")}`);
+        const lines: string[] = [];
+        if (succeededPaths.length > 0 && errors.length === 0) {
+          lines.push("Success. Updated the following files:");
+        } else if (succeededPaths.length > 0) {
+          lines.push("Partial success. Updated:");
+        } else {
+          lines.push("No edits applied.");
         }
-      }
 
-      const usedNonExactMatch = succeeded.some((result) => result.strategy && result.strategy !== "exact");
-      if (usedNonExactMatch) {
-        lines.push("Warning: non-exact matching was used. Please read the affected files to verify changes.");
-      }
-      if (shortOldStrPaths.size > 0) {
-        // 短上下文替换更容易误命中；必须要求模型重新读取受影响文件核验，勿删除此提示。
-        lines.push(`Warning: short old_str (<3 lines): ${Array.from(shortOldStrPaths).join(", ")}. Please read the affected files to verify changes.`);
-      }
+        for (const path of succeededPaths) {
+          const stats = changeStatsByPath.get(path)!;
+          const changeSummary = ENABLE_EDIT_CHANGE_STATS
+            ? ` +${stats.added} -${stats.removed}`
+            : "";
+          lines.push(`M ${path}${changeSummary}`);
+        }
 
-      const output = lines.join("\n");
+        if (failedByPath.size > 0) {
+          lines.push("Failed:");
+          for (const [path, messages] of failedByPath) {
+            lines.push(`${path}: ${messages.join("; ")}`);
+          }
+        }
 
-      return {
-        output,
-        metadata: {
-          edits: results.map((r) => ({
-            path: r.path,
-            error: r.error,
-            errorCode: r.errorCode,
-            strategy: r.strategy,
-          })),
-        },
-      };
+        const usedNonExactMatch = succeeded.some((result) => result.strategy && result.strategy !== "exact");
+        if (usedNonExactMatch) {
+          lines.push("Warning: non-exact matching was used. Please read the affected files to verify changes.");
+        }
+        if (shortOldStrPaths.size > 0) {
+          // 短上下文替换更容易误命中；必须要求模型重新读取受影响文件核验，勿删除此提示。
+          lines.push(`Warning: short old_str (<3 lines): ${Array.from(shortOldStrPaths).join(", ")}. Please read the affected files to verify changes.`);
+        }
+
+        const output = lines.join("\n");
+
+        return {
+          output,
+          metadata: {
+            edits: results.map((r) => ({
+              path: r.path,
+              error: r.error,
+              errorCode: r.errorCode,
+              strategy: r.strategy,
+            })),
+          },
+        };
+      });
     },
   };
 }

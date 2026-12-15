@@ -5,6 +5,7 @@ import type { AgentSandbox } from "../../../agent-sandbox";
 import { checkWriteFilePermission } from "../../../mode-manager";
 import { READ_TOOL_NAME } from "../read";
 import { EDIT_TOOL_NAME } from "../edit";
+import { withFileLocks } from "../file-op-lock";
 
 export const WRITE_TOOL_NAME = "write_file";
 
@@ -43,16 +44,20 @@ IMPORTANT: All string values must use raw Unicode characters. Never escape any c
       checkWriteFilePermission(params, ctx);
     },
     async execute(params: { path: string; content: string }): Promise<ToolResult> {
-      try {
-        await sandbox.files.write({ path: params.path, content: params.content });
-      } catch (err) {
-        throw new ToolValidationError(`Failed to write ${params.path}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      const lineCount = params.content.split("\n").length;
-      return {
-        output: `File written: ${params.path} (${lineCount} lines)`,
-        metadata: { path: params.path, lineCount },
-      };
+      // 与 edit_file 共享 per-path 写锁：并发派发时整文件回写不得冲掉
+      // 同文件上其他调用刚写入的改动（见 file-op-lock.ts）
+      return withFileLocks([params.path], async () => {
+        try {
+          await sandbox.files.write({ path: params.path, content: params.content });
+        } catch (err) {
+          throw new ToolValidationError(`Failed to write ${params.path}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        const lineCount = params.content.split("\n").length;
+        return {
+          output: `File written: ${params.path} (${lineCount} lines)`,
+          metadata: { path: params.path, lineCount },
+        };
+      });
     },
   };
 }
