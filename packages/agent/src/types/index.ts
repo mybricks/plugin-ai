@@ -50,13 +50,18 @@ export type AgentMode = "build" | "plan" | "ask";
  */
 export interface Attachment {
   type: string;
+  /** 文件名（统一名；所有生产方必填——面板上传/宿主直传/历史回填，渲染与落库共用） */
+  filename: string;
+  /** MIME 类型（image/png、application/pdf…；渲染分类与上传 Form 用；来源必带则填） */
+  mime?: string;
+  /** 文件大小（字节；UI 展示用） */
+  size: number;
   /** data URL（data:mime;base64,...）、blob URL 或普通 URL */
   content?: string;
   /** 普通 URL */
   url?: string;
-  filename?: string;
+  /** 旧数据兼容兜底（历史记录可能只有 title；新代码一律写 filename） */
   title?: string;
-  mime?: string;
   mediaType?: string;
   /** 仅 UI 展示态：历史消息附件内容加载/上传中（渲染占位），不参与 LLM 消息构建 */
   uploading?: boolean;
@@ -65,6 +70,28 @@ export interface Attachment {
 function getAttachmentMime(content?: string): string | undefined {
   if (!content?.startsWith("data:")) return undefined;
   return content.split(";")[0].replace("data:", "") || undefined;
+}
+
+/** 附件归一：松散/旧形状（Partial）→ 规范 Attachment（filename/mime/size/type 必填）。
+ *  所有附件生产方（agent.ts / use-session / 宿主链路）统一走这里，禁止各自内联推导 mime/名。 */
+export function normalizeAttachment(a: Partial<Attachment> = {}, index = 0): Attachment {
+  // mime 沿用旧约定：来源给了就用（workspace 直传必带），不给不发明（octet-stream 之类）
+  const mime = a.mime ?? getAttachmentMime(a.content) ?? inferMimeFromUrl(a.url);
+  return {
+    type: a.type ?? (mime?.startsWith("image/") ? "image" : "file"),
+    filename: a.filename ?? a.title ?? `attachment-${index}`,
+    ...(mime ? { mime } : {}),
+    size: a.size ?? 0,
+    ...(a.content !== undefined ? { content: a.content } : {}),
+    ...(a.url !== undefined ? { url: a.url } : {}),
+    ...(a.title ? { title: a.title } : {}),
+    ...(a.mediaType ? { mediaType: a.mediaType } : {}),
+    ...(a.uploading ? { uploading: a.uploading } : {}),
+  };
+}
+
+export function normalizeAttachments(items?: Array<Partial<Attachment>>): Attachment[] {
+  return (items ?? []).map((a, i) => normalizeAttachment(a, i));
 }
 
 function isHttpUrl(value?: string): boolean {

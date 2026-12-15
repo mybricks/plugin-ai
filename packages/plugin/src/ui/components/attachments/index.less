@@ -2,9 +2,11 @@
 
 .attachments {
   display: flex;
-  // gap: 8px;
+  flex-wrap: wrap;
   gap: 4px;
   align-items: center;
+  max-width: 100%;
+  min-width: 0;
 
   .imageThumbnail {
     cursor: pointer;
@@ -99,15 +101,18 @@
       }
     }
 
+    // 上传中：方形浅底占位（仅旋转图标，文字进 hover title）
     &.uploadingThumbnail {
-      background: #f0f0f0;
+      background: #f5f6f7;
       outline: 1px solid rgba(0, 0, 0, 0.08);
+      cursor: default;
     }
 
     // 文件附件：横向文件名 chip，覆盖缩略图的 1:1 尺寸
     &.fileThumbnail {
       width: auto;
       max-width: 180px;
+      min-width: 0;
       aspect-ratio: auto;
     }
 
@@ -147,26 +152,6 @@
   }
 }
 
-.uploadingPlaceholder {
-  width: 32px;
-  height: 32px;
-  border-radius: 4px;
-  background: #d9d9d9;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-}
-
-.uploadingText {
-  font-size: 8px;
-  color: rgba(0, 0, 0, 0.45);
-  line-height: 1;
-  white-space: nowrap;
-  user-select: none;
-}
-
 .preview {
   z-index: 2000;
   position: absolute;
@@ -182,4 +167,13 @@
     width: 280px;
     height: fit-content;
   }
+}
+
+.uploadingPlaceholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(0, 0, 0, 0.35);
 }

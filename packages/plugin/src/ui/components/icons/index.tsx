@@ -88,6 +88,26 @@ const FileIcon = () => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/></svg>
 )
 
+/** 附件分类图标：折角文档底 + 类别徽标，色随类别（chip 内currentColor 不生效，用固定色） */
+const fileGlyph = (badge: React.ReactNode, color: string) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6z" fill={color} opacity="0.18" />
+    <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6z" stroke={color} strokeWidth="1.6" strokeLinejoin="round" />
+    <path d="M14 2v6h6" stroke={color} strokeWidth="1.6" strokeLinejoin="round" />
+    {badge}
+  </svg>
+)
+
+const PdfIcon = () => fileGlyph(<text x="7" y="18.5" fontSize="7" fontWeight="700" fill="#e5534b" fontFamily="Arial, sans-serif">PDF</text>, '#e5534b')
+const WordIcon = () => fileGlyph(<text x="6" y="18.5" fontSize="8" fontWeight="700" fill="#2b7cd3" fontFamily="Arial, sans-serif">W</text>, '#2b7cd3')
+const ExcelIcon = () => fileGlyph(<text x="6" y="18.5" fontSize="8" fontWeight="700" fill="#1e7145" fontFamily="Arial, sans-serif">X</text>, '#1e7145')
+const TextIcon = () => fileGlyph(<g stroke="#8a9099" strokeWidth="1.6" strokeLinecap="round"><path d="M8 13h8M8 16.5h5" /></g>, '#8a9099')
+const HtmlIcon = () => fileGlyph(<text x="5.5" y="18.5" fontSize="7.5" fontWeight="700" fill="#e8590c" fontFamily="Arial, sans-serif">&lt;/&gt;</text>, '#e8590c')
+
+const ImageIcon = () => fileGlyph(<g stroke="#3f78ff" strokeWidth="1.6" strokeLinejoin="round"><rect x="7" y="9" width="10" height="8" rx="1" /><path d="M8.5 15l2.5-2.5 2 2 1.5-1.5 1.5 2" /><circle cx="10" cy="11.2" r="0.9" fill="#3f78ff" stroke="none" /></g>, '#3f78ff')
+
+const MarkdownIcon = () => fileGlyph(<text x="5" y="18.5" fontSize="7.5" fontWeight="700" fill="#5a67d8" fontFamily="Arial, sans-serif">M↓</text>, '#5a67d8')
+
 const Plus = () => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -125,4 +145,4 @@ const Connector = () => (
   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
 )
 
-export { ArrowUp, Attachment, Loading, Close, Success, Send, Delete, Export, Chat, Code, Agent, Vibe, Check, Eye, Pencil, FileWrite, ErrorIcon, FileIcon, Plus, ChevronRight, ChevronLeft, AtSign, Skill, Connector }
+export { ArrowUp, Attachment, Loading, Close, Success, Send, Delete, Export, Chat, Code, Agent, Vibe, Check, Eye, Pencil, FileWrite, ErrorIcon, FileIcon, Plus, ChevronRight, ChevronLeft, AtSign, Skill, Connector, PdfIcon, WordIcon, ExcelIcon, TextIcon, HtmlIcon, MarkdownIcon, ImageIcon }

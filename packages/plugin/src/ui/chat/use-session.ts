@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { applyChildAgentEvent, type Agent, type AgentEventMap, type AgentEvents, type HistoryStatus, type SubAgentCreatedInfo, type TurnRecord, type SubAgentTurnRecord } from "../../../../agent/src";
 import type { WarmupIter } from "../../../../agent/src/types";
+import { normalizeAttachments } from "../../../../agent/src/types";
 import { tryParsePartialArgs } from "./messages/tool-renders/partial-args";
 import type { ToolCallView } from "./messages/tool-renders";
 
@@ -300,14 +301,9 @@ function useAgentEvents(
 
       a.events.on("turn:start", ({ turnId, message, attachments, meta, userFormattedText, sender, startTime }) => {
         flushCommit();
-        const userAttachments = (attachments ?? []).map((att: any) => ({
-          type: att.type ?? "image",
-          ...(att.content !== undefined ? { content: att.content } : {}),
-          ...(att.url !== undefined ? { url: att.url } : {}),
-          ...(att.filename ?? att.title ? { filename: att.filename ?? att.title } : {}),
-          ...(att.mime ? { mime: att.mime } : {}),
-          ...(att.mediaType ? { mediaType: att.mediaType } : {}),
-        }));
+        // 附件规范化：filename/mime/size 一律有值（规范类型必填），旧字段 title 仅作名兜底
+        // 附件规范化：统一走 agent types 的 normalizeAttachments（filename/mime/size 必填）
+        const userAttachments = normalizeAttachments(attachments ?? []);
         streamingRef.current = {
           id: turnId,
           // 优先使用事件里的事件起始时间：插话轮可能晚于真实消息落位，

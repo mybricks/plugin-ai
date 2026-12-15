@@ -1,5 +1,6 @@
 import type { Attachment, CompactRecord, History, ToolCallRecord, TurnRecord, VersionFile, VersionRecord } from "../types";
 import { restoreDisplayUserMessage } from "./restore-display-message";
+import { normalizeAttachments } from "../types";
 
 type SessionMessage = {
   id: number;
@@ -254,8 +255,9 @@ export class SessionHTTPHistory implements History {
           // messages 接口只回传文件名数组，按扩展名区分子类型：
           // 图片先转 uploading 占位，由 hydrateAttachments 异步下载后原地替换为 blob URL；
           // 非图片直接渲染文件名 chip（uploading=false 跳过下载），url 保留供溯源。
-          userAttachments: (message.attachments ?? []).map((path) => {
-            const filename = path.split("/").pop();
+          // 历史回填走 normalizeAttachments 兜底（filename/mime/size 必填规范）
+          userAttachments: normalizeAttachments((message.attachments ?? []).map((path) => {
+            const filename = path.split("/").pop() ?? "";
             if (isImageAttachmentPath(path)) {
               return {
                 type: "image",
@@ -268,10 +270,9 @@ export class SessionHTTPHistory implements History {
             return {
               type: "file",
               filename,
-              title: filename,
-              url: path, // 原始相对路径保留在 url，供溯源
+              url: path, // 原始相对路径保留在 url，供下载与溯源
             };
-          }),
+          })),
           iterations: [{
             content: "",
             toolCalls: [],

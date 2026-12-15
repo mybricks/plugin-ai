@@ -26,8 +26,16 @@ interface Extension {
   mentions: FocusMention[]
 }
 
+/** 面板图片附件：名称/类型/大小/内容 全字段规范（不依赖上传后补齐） */
 type Attachments = {
   type: "image";
+  /** 文件名（原始名；未知名时由上传方给默认名） */
+  filename: string;
+  /** MIME 类型（image/png…） */
+  mime: string;
+  /** 文件大小（字节） */
+  size: number;
+  /** data URI / blob URL / 远程 URL */
   content: string;
 }[]
 

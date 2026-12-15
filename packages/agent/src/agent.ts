@@ -4,7 +4,7 @@ import { randomUUID } from "./uuid";
 import type { ToolDescriptor } from "./types/request";
 import { AgentEvents } from "./events";
 import { HistoryManager } from "./history/manager";
-import type {
+import type { 
   AgentMode,
   FormatUserMessageParams,
   AgentOptions,
@@ -29,6 +29,7 @@ import type {
   TurnRecord,
   WarmupIter,
 } from "./types";
+import { normalizeAttachments, type Attachment } from "./types";
 import { createToolUIChannel, type ToolUIChannel } from "./tool-ui";
 import { attachmentContextToText, getTurnAttachmentContext, getLLMIterations, hasNoToolCalls, serializeToolCallArgumentsFromIter, serializeToolCallArgumentsFromLLMResult } from "./types";
 import { buildRequestMessages } from "./message-pipeline";
@@ -1229,14 +1230,8 @@ export class Agent {
     const formattedMeta = formattedParams.meta;
     const formattedExtra = formattedParams.extra;
     const formattedAttachments = formattedParams.attachments ?? attachments ?? [];
-    const userAttachments = formattedAttachments.map((a: any) => ({
-      type: a.type ?? "image",
-      ...(a.content !== undefined ? { content: a.content } : {}),
-      ...(a.url !== undefined ? { url: a.url } : {}),
-      ...(a.filename ?? a.title ? { filename: a.filename ?? a.title } : {}),
-      ...(a.mime ? { mime: a.mime } : {}),
-      ...(a.mediaType ? { mediaType: a.mediaType } : {}),
-    }));
+    // 附件规范化：统一走 types 的 normalizeAttachment（filename/mime/size 必填）
+    const userAttachments = normalizeAttachments(formattedAttachments as Array<Partial<Attachment>>);
 
     const turn: TurnRecord = {
       id: turnId,

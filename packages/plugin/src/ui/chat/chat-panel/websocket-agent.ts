@@ -18,6 +18,9 @@ import { splitFrontmatter } from "../../../../../agent/src/utils/frontmatter";
 import type { ToolExecutionContext } from "../../../../../agent/src/types";
 import { createToolUIChannel, type ToolUIChannel } from "../../../../../agent/src/tool-ui";
 import type { AgentRuntimeState } from "../../../context/agent-runtime";
+import type { Attachment } from "../../../../../agent/src/types";
+import { normalizeAttachments } from "../../../../../agent/src/types";
+import { sanitizeFileName } from "../../components/attachments/attachmentMeta";
 import { WEBSOCKET_AGENT_SESSION_STAGE } from "./session-status";
 import { SteerChannel, type SteerParams } from "./websocket-agent-steer";
 
@@ -395,7 +398,7 @@ export class WebSocketAgent {
       userText: displayText,
       // 记录发给模型的组装文本,供 retry 重发时使用(display 与 model 分离)
       ...(modelText !== displayText ? { userFormattedText: modelText } : {}),
-      userAttachments: params.attachments ?? [],
+      userAttachments: normalizeAttachments(params.attachments ?? []),
       ...(params.meta ? { meta: params.meta } : {}),
       ...(params.extra ? { extra: params.extra } : {}),
       iterations: [],
@@ -579,7 +582,7 @@ export class WebSocketAgent {
     signal: AbortSignal,
   ): Promise<void> {
     // 上传附件到会话文件接口（平台智能体会自动查询，不需要在 stream body 里再传）
-    const fileResults = await this.uploadAttachments(params.attachments ?? [], signal);
+    const fileResults = await this.uploadAttachments(normalizeAttachments(params.attachments ?? []), signal);
     const fileNames = fileResults ? [...fileResults.keys()] : [];
 
     // variables 需在智能体 businessVariables 声明集内，且携带时 agentCode 必填。
@@ -715,7 +718,6 @@ export class WebSocketAgent {
     }
 
     const fileResults = new Map<string, any>();
-    let renamed = false;
     for (let i = 0; i < attachments.length; i += 1) {
       const item = attachments[i];
       try {
@@ -739,15 +741,9 @@ export class WebSocketAgent {
         const result = await response.json().catch(() => null);
         const name = result?.file?.name
         if (name) {
+          // 服务端会自生成名字（attachment-N），但【不回写覆盖】原始名：
+          // 展示名保持用户所见（title/filename），服务端名只作为文件标识留在 fileResults
           fileResults.set(name, result.file);
-          // 服务端同名去重会返回新文件名：attachments 与 turn.userAttachments 是同一批
-          // 对象引用，原地同步展示名后触发快照同步，UI 的文件 chip 按服务端命名回显，
-          // 与刷新后（messages 接口只回传服务端文件名）保持一致。
-          if (name !== filename) {
-            item.filename = name;
-            item.title = name;
-            renamed = true;
-          }
         }
         if (result?.agentVisible === false) {
           console.warn("[WebSocketAgent] uploaded file not visible to agent:", result?.warnings);
@@ -757,7 +753,6 @@ export class WebSocketAgent {
         console.warn("[WebSocketAgent] attachment upload error, skipped:", error);
       }
     }
-    if (renamed) this.historyManager.markReady();
     return fileResults;
   }
 
@@ -770,7 +765,9 @@ export class WebSocketAgent {
     if (typeof item?.content === "string" && item.content.startsWith("data:")) {
       const blob = dataUriToBlob(item.content);
       const ext = blob.type.split("/")[1] || "png";
-      return { blob, filename: item.title ?? `attachment-${index}.${ext}` };
+      // 落库名用原始完整名（缩写仅渲染层展示用，不落数据）；消毒非法路径字符
+      const rawName = item.title ?? item.filename;
+      return { blob, filename: rawName ? sanitizeFileName(rawName) : `attachment-${index}.${ext}` };
     }
     if (typeof item?.url === "string" && item.url) {
       // A 方案：客户端代下远程资源，再作为文件上传。
@@ -779,7 +776,8 @@ export class WebSocketAgent {
       const blob = await res.blob();
       const urlName = item.url.split("/").pop()?.split("?")[0];
       const ext = blob.type.split("/")[1] || "png";
-      return { blob, filename: item.title ?? urlName ?? `attachment-${index}.${ext}` };
+      const rawName = item.title ?? item.filename ?? urlName;
+      return { blob, filename: rawName ? sanitizeFileName(rawName) : `attachment-${index}.${ext}` };
     }
     throw new Error("attachment has neither data-uri content nor url");
   }

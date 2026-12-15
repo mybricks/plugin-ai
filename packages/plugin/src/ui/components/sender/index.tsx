@@ -4,9 +4,10 @@ import { message } from "antd";
 import { Loading, Plus, Send } from "../icons";
 import { Popup } from "../popup";
 import { AttachmentsList } from "../attachments";
+import { abbreviateFileName } from "../attachments/attachmentMeta";
 import type { Attachment as AttachmentItem } from "../attachments";
 import { Connector, Check } from "../icons";
-import type { Attachments, MentionProvider } from "../types";
+import type { MentionProvider } from "../types";
 import { ChatMode, type ChatModeType } from "../chat-mode";
 import { ModelSelector } from "../model-selector";
 import type { ModelSelectorProps } from "../model-selector";
@@ -287,7 +288,7 @@ interface SenderActionPrefixRenderContext {
 interface SenderProps {
   onSend: (message: {
     message: string;
-    attachments: Attachments;
+    attachments: AttachmentItem[];
     chips?: ChatChipInstance[];
     mode?: AgentMode;
     [key: string]: any;
@@ -565,14 +566,22 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
       .replace(/\r\n?/g, "\n");
     const nextAttachments = typeof params === "string"
       ? undefined
-      : (params as SendToAgentParams).attachments?.map((attachment) => (
+      : (params as SendToAgentParams).attachments?.map((attachment: any) => (
         attachment?.type === "file"
           ? {
             type: "file" as const,
             content: attachment.content,
-            title: attachment.title ?? (attachment as any).filename,
+            filename: attachment.filename ?? attachment.title ?? "",
+            mime: attachment.mime,
+            size: attachment.size ?? 0,
           }
-          : { type: "image" as const, content: attachment.content }
+          : {
+            type: "image" as const,
+            content: attachment.content,
+            filename: attachment.filename ?? "",
+            mime: attachment.mime,
+            size: attachment.size ?? 0,
+          }
       ));
     // chip 实例表：从 meta.chips 构建，供解析占位符时使用
     const incomingChips: Map<string, ChatChipInstance> = new Map(
@@ -1328,7 +1337,8 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
 
         const pendingFile = transformed instanceof File ? transformed : undefined;
         const pendingContent = !(transformed instanceof File) && transformed.type === "content" ? transformed : undefined;
-        const label = chipData?.fileName ?? pendingFile?.name ?? pendingContent?.fileName ?? rawFile.name;
+        // chip 展示名统一缩写（渲染层收口；上传落库名服务端自有策略）
+        const label = abbreviateFileName(chipData?.fileName ?? pendingFile?.name ?? pendingContent?.fileName ?? rawFile.name);
         if (!chipData) {
           pendingFileMapRef.current.set(id, pendingFile ?? pendingContent!);
         }
@@ -1465,7 +1475,14 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
     if (onUpload && isSupportedImageFile(file)) {
       // 先插入占位，上传完成后替换为真实 URL
       const localUrl = URL.createObjectURL(file);
-      const placeholder: AttachmentItem = { type: "image", content: localUrl, uploading: true };
+      const placeholder: AttachmentItem = {
+        type: "image",
+        filename: file.name,
+        mime: file.type,
+        size: file.size,
+        content: localUrl,
+        uploading: true,
+      };
       setAttachments((prev) => [...prev, placeholder]);
       setUploading(true);
       onUpload(file)
@@ -1474,7 +1491,14 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
           setAttachments((prev) => {
             const next = [...prev];
             const idx = next.findIndex((a) => a === placeholder);
-            if (idx !== -1) next[idx] = { type: "image", content: url };
+            if (idx !== -1)
+              next[idx] = {
+                type: "image",
+                filename: file.name,
+                mime: file.type,
+                size: file.size,
+                content: url,
+              };
             return next;
           });
           if (!inputContent && attachmentsPrompt) {
@@ -1503,8 +1527,8 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
         .then((base64) => {
           setAttachments((attachments) => {
             const item: AttachmentItem = isSupportedImageFile(file)
-              ? { type: "image", content: base64 }
-              : { type: "file", content: base64, title: file.name };
+              ? { type: "image", filename: file.name, mime: file.type, size: file.size, content: base64 }
+              : { type: "file", filename: file.name, mime: file.type, size: file.size, content: base64 };
             return [...attachments, item];
           })
           if (!inputContent && attachmentsPrompt) {

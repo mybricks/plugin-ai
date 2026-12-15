@@ -1,19 +1,10 @@
 import React, { useRef, useState } from "react";
-import { Close, FileIcon } from "../icons";
+import { Close, Loading } from "../icons";
 import css from "./index.less";
 import classNames from "classnames";
 import { ImagePreviewGroup } from "../image-preview";
 import { lang } from "../../../i18n";
-
-interface Attachment {
-  type: "image" | "file";
-  /** 图片为 dataURI/URL；file 类型可缺省（文件 chip 仅展示文件名） */
-  content?: string;
-  /** file 类型的文件名（展示用），兼容 filename 兜底 */
-  title?: string;
-  /** 上传中状态，true 时显示灰色占位 */
-  uploading?: boolean;
-}
+import { attachmentView, categoryIcon, type Attachment } from "./attachmentMeta";
 
 interface AttachmentsProps {
   attachments: Attachment[];
@@ -21,19 +12,14 @@ interface AttachmentsProps {
   onDelete?: (index: number) => void;
 }
 
-const isFileAttachment = (attachment: Attachment) => attachment.type === "file";
-
-const getAttachmentFileName = (attachment: Attachment) =>
-  (attachment as { filename?: string }).filename ?? attachment.title ?? "";
-
-/** 附件列表：image 渲染缩略图（可预览），file 渲染文件名 chip（不可点击查看） */
+/** 附件列表：image 渲染缩略图（可预览），其余按分类渲染文件 chip（图标随分类，见 attachmentMeta） */
 const AttachmentsList = (props: AttachmentsProps) => {
   const { attachments, onDelete, className } = props;
   const [preiviewVisible, setPreiviewVisible] = useState(false);
   const [preiviewCurrent, setPreiviewCurrent] = useState(0);
 
   // 预览时只使用已上传完成的图片附件
-  const previewableAttachments = attachments.filter((a) => !isFileAttachment(a) && !a.uploading);
+  const previewableAttachments = attachments.filter((a) => attachmentView(a).isImage && !a.uploading && !!a.content);
 
   return (
     <div className={classNames(css.attachments, className)}>
@@ -70,23 +56,25 @@ export type { Attachment };
 const AttachmentItem = (props: { attachment: Attachment, onDelete?: () => void; onPreview?: () => void; }) => {
   const imgRef = useRef<HTMLImageElement>(null);
   const { attachment, onDelete, onPreview } = props;
+  const view = attachmentView(attachment);
 
   return (
     <>
       <div
         className={classNames(css.imageThumbnail, {
-          [css.uploadingThumbnail]: attachment.uploading,
-          [css.fileThumbnail]: isFileAttachment(attachment),
+          [css.uploadingThumbnail]: !!attachment.uploading,
+          [css.fileThumbnail]: !view.isImage && !attachment.uploading,
         })}
       >
         {attachment.uploading ? (
-          <div className={css.uploadingPlaceholder}>
-            <span className={css.uploadingText}>{lang.sender.uploading()}</span>
+          <div className={css.uploadingPlaceholder} title={lang.sender.uploading()}>
+            <Loading />
           </div>
-        ) : isFileAttachment(attachment) ? (
-          <div className={css.fileChip} title={getAttachmentFileName(attachment)}>
-            <span className={css.fileChipIcon}><FileIcon /></span>
-            <span className={css.fileChipName}>{getAttachmentFileName(attachment)}</span>
+        ) : !view.isImage || !attachment.content ? (
+          // 文件 chip；图片缺 content（历史加载不回传 dataURI）时同样式降级为图示 chip
+          <div className={css.fileChip} title={view.name}>
+            <span className={css.fileChipIcon}>{categoryIcon(view.category)}</span>
+            <span className={css.fileChipName}>{view.name}</span>
           </div>
         ) : (
           <img ref={imgRef} src={attachment.content} onClick={() => onPreview?.()} />
