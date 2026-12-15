@@ -517,6 +517,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
               return <ComChatFocusView />;
             },
             focus(params: AiServiceFocusParams) {
+              console.log('focus:params', params)
               if (componentRuntime?.mode === 'local-iframe') {
                 const ele = params?.focusArea?.ele
                 if (ele) {
