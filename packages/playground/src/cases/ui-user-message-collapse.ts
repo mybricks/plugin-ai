@@ -95,8 +95,8 @@ export const userMessageLongCase: TestCase = {
   name: "用户消息（长）- 默认收起",
   group: "UI / 用户消息折叠",
   priority: "P1",
-  description: "超过折叠高度阈值的用户消息，默认收起，底部渐隐遮罩，显示「展开」按钮。",
-  expectedBehavior: "消息气泡截断显示，底部有渐隐遮罩和「展开」按钮；点击展开后可查看全部内容；点击「收起」恢复折叠",
+  description: "用户消息超过 12 行高度时默认收起；展开后内容超过最大高度时可在气泡内滚动。",
+  expectedBehavior: "消息按高度折叠并显示「展开」；展开后可滚动查看全部内容，按钮始终可见，点击「收起」恢复折叠",
   initialTurns: [
     makeTurn({
       userText: LONG_USER_TEXT,
@@ -118,8 +118,8 @@ export const userMessageVeryLongCase: TestCase = {
   name: "用户消息（极长纯文本）- 折叠压力测试",
   group: "UI / 用户消息折叠",
   priority: "P2",
-  description: "重复文本组成的超长用户消息，确保折叠高度裁切正确，不出现布局溢出。",
-  expectedBehavior: "消息折叠收起，布局不溢出；展开后可滚动查看全部",
+  description: "重复文本组成的超长用户消息，收起时仅渲染预览，展开时才渲染全文。",
+  expectedBehavior: "消息按高度折叠；展开后可在气泡内滚动查看全部，展开与收起按钮保持可见",
   initialTurns: [
     makeTurn({
       userText: VERY_LONG_USER_TEXT,
@@ -137,12 +137,16 @@ export const userMessageMixedCase: TestCase = {
   name: "用户消息（多轮混合长短）- 折叠状态隔离",
   group: "UI / 用户消息折叠",
   priority: "P1",
-  description: "多轮对话中，长消息和短消息交替出现，折叠状态应相互独立。",
-  expectedBehavior: "短消息正常展示，长消息独立折叠/展开，互不影响",
+  description: "多轮对话中混合短消息、短但换行多的消息和长消息，验证高度判断和折叠状态。",
+  expectedBehavior: "普通短消息直接显示；不足 200 字但超过 12 行的消息也折叠；各消息独立展开和收起",
   initialTurns: [
     makeTurn({
       userText: SHORT_USER_TEXT,
       content: "好的，我来帮你优化。",
+    }),
+    makeTurn({
+      userText: Array.from({ length: 25 }, (_, index) => `第 ${index + 1} 行`).join("\n"),
+      content: "这条消息字数不多，但换行较多。",
     }),
     makeTurn({
       userText: LONG_USER_TEXT,

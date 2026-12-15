@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useMemo, useState } from "react";
 import classNames from "classnames";
 import markdownit from "markdown-it";
 import { TextShimmer } from "../../components/text-shimmer";
@@ -432,7 +432,7 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
           </header>
         )}
         <section className={classNames(css["chat-message-container"], css["user-message"])}>
-          <div className={css["user-message-body"]}>
+          <div className={renderUserMessage ? css["user-message-body-custom"] : undefined}>
             {renderUserMessage ? renderUserMessage(record) : <UserMessageContent record={record} />}
           </div>
           {record.userAttachments.length > 0 && (
@@ -695,42 +695,63 @@ const MessageIteration = React.memo(function MessageIteration({
 });
 
 
-/** 字符数超过此值时折叠，避免长文本首次渲染开销 */
-const COLLAPSE_CHAR_THRESHOLD = 300;
-/** 折叠时展示的最大字符数（纯文本截断，不做 markdown 解析） */
-const COLLAPSE_PREVIEW_CHARS = 200;
-
 interface CollapsibleUserMessageProps {
-  /** 原始文本，用于判断是否需要折叠，以及折叠时展示纯文本预览 */
   text: string;
-  /** 展开后渲染的完整内容，折叠时不调用，避免不必要的渲染开销 */
-  renderFull: () => React.ReactNode;
-  /** 可选的折叠预览渲染，用于保留 MBS 等内联语义样式。 */
-  renderPreview?: () => React.ReactNode;
+  renderContent: (text: string) => React.ReactNode;
 }
 
-const CollapsibleUserMessage = ({ text, renderFull, renderPreview }: CollapsibleUserMessageProps) => {
-  const needsCollapse = text.length > COLLAPSE_CHAR_THRESHOLD;
-  const [collapsed, setCollapsed] = useState(true);
+// 仅限制首次渲染的工作量；是否折叠仍由渲染高度决定。
+const USER_MESSAGE_RENDER_PREVIEW_LENGTH = 2000;
 
-  if (!needsCollapse) {
-    return <>{renderFull()}</>;
-  }
+const CollapsibleUserMessage = ({ text, renderContent }: CollapsibleUserMessageProps) => {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const limitRef = useRef<HTMLDivElement>(null);
+  const [needsCollapse, setNeedsCollapse] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
+  const [fullTextNeeded, setFullTextNeeded] = useState<string | null>(null);
+  const usingPreview = collapsed && text.length > USER_MESSAGE_RENDER_PREVIEW_LENGTH && fullTextNeeded !== text;
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const content = contentRef.current;
+    const limit = limitRef.current;
+    if (!body || !content || !limit) return;
+    const measure = () => {
+      const overflows = content.getBoundingClientRect().height > limit.getBoundingClientRect().height + 0.5;
+      if (usingPreview && !overflows) {
+        // 预览没有超高时必须测量完整内容，不能根据字数猜测。
+        setFullTextNeeded(text);
+      } else {
+        setNeedsCollapse(overflows);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    observer.observe(limit);
+    return () => observer.disconnect();
+  }, [text, usingPreview, collapsed]);
 
   return (
     <div className={css["collapsible-message"]}>
-      <div className={classNames(css["collapsible-body"], collapsed && css["collapsible-body--collapsed"])}>
-        {collapsed
-          ? renderPreview?.() ?? <span className={css["collapsible-preview"]}>{text.slice(0, COLLAPSE_PREVIEW_CHARS)}</span>
-          : renderFull()
-        }
+      <div ref={limitRef} className={css["collapsible-limit"]} aria-hidden="true" />
+      <div ref={bodyRef} className={classNames(css["collapsible-body"], needsCollapse && collapsed && css["collapsible-body--collapsed"])}>
+        <div ref={contentRef}>{renderContent(usingPreview ? text.slice(0, USER_MESSAGE_RENDER_PREVIEW_LENGTH) : text)}</div>
       </div>
-      <button
+      {needsCollapse && <button
         className={css["collapsible-toggle"]}
-        onClick={() => setCollapsed((c) => !c)}
+        onClick={() => {
+          if (!collapsed && bodyRef.current) bodyRef.current.scrollTop = 0;
+          setCollapsed(!collapsed);
+        }}
       >
         {collapsed ? lang.chat.expand() : lang.chat.collapse()}
-      </button>
+      </button>}
     </div>
   );
 };
@@ -744,14 +765,11 @@ const UserMessageContent = ({ record }: { record: MessageRecord }) => {
   return (
     <CollapsibleUserMessage
       text={record.userText}
-      renderFull={() =>
+      renderContent={(text) =>
         isMarkdown
-          ? <MarkdownMessage message={record.userText} className={css["user-message-text"]} />
-          : <DefaultUserMessage record={record} />
+          ? <MarkdownMessage message={text} className={css["user-message-text"]} />
+          : <DefaultUserMessage record={text === record.userText ? record : { ...record, userText: text }} />
       }
-      renderPreview={hasInlineTokens ? () => (
-        <DefaultUserMessage record={{ ...record, userText: record.userText.slice(0, COLLAPSE_PREVIEW_CHARS) }} />
-      ) : undefined}
     />
   );
 };
