@@ -10,7 +10,7 @@
 
 每个节点目录下使用 `canvas.yaml` 声明该节点的元信息，示例：
 ```yaml
-id: u_sd23d
+id: u_sd23d # 唯一ID，由u_{5位字母数字组合}
 title: 产品应用
 type: app
 ```
