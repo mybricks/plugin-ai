@@ -18,3 +18,5 @@ export { fullStackAppPromptSection } from "./full-stack-app";
 
 /** @deprecated Use the agent-app preset exports instead. */
 export type { FullStackAppDatabaseType, FullStackAppPromptBuilderOptions } from "./full-stack-app";
+
+export * from "./vibe-requirement";

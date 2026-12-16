@@ -7,10 +7,10 @@ import displayMockPrompt from "./display-mock/PROMPT.md";
 import displayMockSkill from "./display-mock/SKILL.md";
 import { createTaskFirstPlugin } from "../../plugins/task-first";
 import { createImpactDocumentPlugin } from "../../plugins/impact-document";
-import type { ProjectRunnerImplementation } from "../../plugins/dev-env-prep";
+import type { ProjectRunnerImplementation } from "../../plugins/env-guide";
 import { createEnvGuidePlugin } from "../../plugins/env-guide";
 import { createCanvasInfoPlugin } from "./canvas-info";
-import devEnvPrep from "./dev-env-prep.md";
+import envGuidePrompt from "./env-guide.md";
 
 /** CLI PDE owns its task, review, and audit documents under this directory. */
 const CLI_PDE_CONFIG_DIR_NAME = ".lingchuang";
@@ -118,8 +118,8 @@ export function cliPdeAgentOptionBuilder<T extends CliPdeAgentOptionBuilderOptio
       agent: {
         ...cliPdePromptSection.agent,
         identitySection: cliPdePromptSection.agent.identitySection.replace(
-          "<dev-env-prep>",
-          () => projectRunnerImplementation ? devEnvPrep.replaceAll("dev-env-prep", "env-guide") : "",
+          "<env-guide>",
+          () => projectRunnerImplementation ? envGuidePrompt : "",
         ),
       },
     },

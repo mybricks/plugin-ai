@@ -1,5 +1,5 @@
 import type { CodeAgentPlugin } from "../../../../agent/src";
-import { createProjectRunnerTool, type ProjectRunnerImplementation } from "../dev-env-prep";
+import { createProjectRunnerTool, type ProjectRunnerImplementation } from "./project-runner";
 import skill from "./SKILL.md";
 
 export function createEnvGuidePlugin(options?: { projectRunnerImplementation?: ProjectRunnerImplementation }): CodeAgentPlugin {
@@ -9,3 +9,5 @@ export function createEnvGuidePlugin(options?: { projectRunnerImplementation?: P
     tools: [createProjectRunnerTool(options?.projectRunnerImplementation)],
   };
 }
+
+export * from "./project-runner";
