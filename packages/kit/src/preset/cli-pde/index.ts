@@ -7,7 +7,7 @@ import displayMockPrompt from "./display-mock/PROMPT.md";
 import displayMockSkill from "./display-mock/SKILL.md";
 import { createTaskFirstPlugin } from "../../plugins/task-first";
 import { createImpactDocumentPlugin } from "../../plugins/impact-document";
-import type { ProjectRunnerImplementation } from "../../plugins/env-guide";
+import type { ProjectRunnerImplementation } from "../../plugins/env-guide/project-runner";
 import { createEnvGuidePlugin } from "../../plugins/env-guide";
 import { createCanvasInfoPlugin } from "./canvas-info";
 import envGuidePrompt from "./env-guide.md";
