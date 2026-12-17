@@ -1,7 +1,7 @@
 import React from "react";
 import { isCustomAgent } from "../agent-selection";
 import { connectCurrentClient } from "../client-connect";
-import { buildDevelopmentGuideContext } from "../../../kit/src";
+import { buildDesignerDevelopmentContext } from "./development-context";
 import {
   createAgentSandboxFromV1,
   DEFAULT_CONFIG_DIR_NAME,
@@ -350,10 +350,10 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
       if (typeof window !== "undefined") {
         const key = context.getAgentKey(comId);
         const agent = context.agentMap.get(key) as any;
-        if (agent && clientConnectPort !== undefined) connectCurrentClient(clientConnectPort, agent, result.workspaceReady, async () => buildDevelopmentGuideContext({
+        if (agent && clientConnectPort !== undefined) connectCurrentClient(clientConnectPort, agent, result.workspaceReady, async () => buildDesignerDevelopmentContext({
+          designer: config.designer,
           promptSections: agentRuntimeRefs.get(key)?.current?.promptSections ?? promptSections,
           codeRules, designRules,
-          libraries: config.designer ? await config.designer.getEffectiveLibraries() : [],
         }), getDesignerSnapshot, skillAgent);
       }
       return result;

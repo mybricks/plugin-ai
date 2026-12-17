@@ -1,7 +1,8 @@
 import { CodeAgent, DEFAULT_CONFIG_DIR_NAME, IDBHistory, isFileExcluded } from "../../../agent/src";
 import type { AgentSandbox, AgentSandboxFileEntry, AgentSandboxListOptions, Tool, History, TurnSender, SkillFile, UnifiedFile, AgentOptions, AttachmentContextItem } from "../../../agent/src";
 import type { AuditPowerImplementation, DomainAuditImplementation, PromptSections } from "../../../kit/src";
-import { buildDevelopmentGuideContext, buildDirectoryInfoSection, buildProjectInfoSection, promptSectionsAdaptToPromptOption, readGitBranchInfoFromSandbox } from "../../../kit/src";
+import { buildDirectoryInfoSection, buildProjectInfoSection, promptSectionsAdaptToPromptOption, readGitBranchInfoFromSandbox } from "../../../kit/src";
+import { buildDesignerDevelopmentContext } from "./development-context";
 import type { RequestAsStreamFn } from "../../../request/src";
 import type { Hooks, SandboxChipsConfig, MentionProvider } from "./types";
 import { context } from "../context";
@@ -213,9 +214,8 @@ export function connectToLocalSandbox(
       removeFiles: agentSandbox.files.removeFiles.bind(agentSandbox.files),
     },
     commands: agentSandbox.commands,
-    getContext: designer ? async () => buildDevelopmentGuideContext({
-      promptSections: getRuntimePromptSections(), codeRules, designRules,
-      libraries: await designer.getEffectiveLibraries(),
+    getContext: designer ? async () => buildDesignerDevelopmentContext({
+      designer, promptSections: getRuntimePromptSections(), codeRules, designRules,
     }) : agentSandbox.getContext?.bind(agentSandbox),
   };
 

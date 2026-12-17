@@ -5,6 +5,14 @@ import type { MentionProvider } from "../ui/components/types";
 
 export type { MentionProvider, MentionMenuItem } from "../ui/components/types";
 
+/** 可用画布类型及其使用方式。 */
+export interface CanvasTypeContext {
+  type: string;
+  name: string;
+  whenToUse: string;
+  content: string;
+}
+
 /**
  * Designer 接口：由组件库通过 connectToAI 注入。
  * 提供设计器实时状态；文件操作由 AgentSandbox 提供。
@@ -27,6 +35,8 @@ export interface Designer {
    * 获取当前生效的类库文档，由 plugin 侧拼接进 getContext。
    */
   getEffectiveLibraries(): Array<{ name: string; version?: string; usage: string }> | Promise<Array<{ name: string; version?: string; usage: string }>>;
+  /** 存在此方法时启用无限画布上下文，返回可用画布类型及使用方式。 */
+  getMultiCanvasesList?(): CanvasTypeContext[] | Promise<CanvasTypeContext[]>;
   /**
    * 导出当前项目的资源代码（如依赖列表、公共资源引用等），
    * 用于注入当前项目源码上下文。
