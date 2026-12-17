@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { applyChildAgentEvent, type Agent, type AgentEventMap, type AgentEvents, type HistoryStatus, type SubAgentCreatedInfo, type TurnRecord, type SubAgentTurnRecord } from "../../../../agent/src";
+import { getErrorDisplayMessage } from "../../../../agent/src/errors";
 import type { WarmupIter } from "../../../../agent/src/types";
 import { tryParsePartialArgs } from "./messages/tool-renders/partial-args";
 import type { ToolCallView } from "./messages/tool-renders";
@@ -337,7 +338,7 @@ function useAgentEvents(
         const restored = fromAgent ?? fromHistory;
         if (!restored) return;
         historyRef.current = historyRef.current.filter((r) => r.id !== turnId);
-        streamingRef.current = { ...restored, status: "pending", error: undefined, iterations: [...restored.iterations] };
+        streamingRef.current = { ...restored, status: "pending", error: undefined, errorDisplay: undefined, errorCode: undefined, iterations: [...restored.iterations] };
         commit();
       }),
 
@@ -415,6 +416,7 @@ function useAgentEvents(
           ...turn,
           status: "error",
           error: errorMsg,
+          errorDisplay: getErrorDisplayMessage(error),
           errorCode,
           iterations: turn.iterations.map((iter) => {
             if (isWarmupIteration(iter)) return iter;

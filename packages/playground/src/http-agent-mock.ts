@@ -64,7 +64,7 @@ export function createHttpAgentMock(scenario: HttpAgentScenario = 'conflict-retr
 function modelErrorEvents(turnId: string, iterId: string, message: string) {
   return [
     { event: 'llm:start', turnId, data: { turnId, iterId, startTime: Date.now() } },
-    { event: 'turn:error', turnId, data: { turnId, error: { name: 'Error', message }, errorCode: 'MODEL_ERROR' } },
+    { event: 'turn:error', turnId, data: { turnId, error: { name: 'Error', message, displayMessage: '账户额度不足，请联系管理员' }, errorCode: 'MODEL_ERROR' } },
   ];
 }
 
@@ -83,8 +83,8 @@ function stream(events: Array<Record<string, any>>, turn?: Record<string, any>, 
     async start(controller) {
       for (const event of events) {
         await new Promise((resolve) => setTimeout(resolve, 300));
-        if (turn && event.event === 'turn:error') { turn.status = 'error'; turn.error = event.data.error?.message ?? event.data.error; turn.errorCode = event.data.errorCode; turn.endTime = Date.now(); }
-        if (turn && event.event === 'turn:complete') { turn.status = 'success'; delete turn.error; delete turn.errorCode; turn.endTime = Date.now(); }
+        if (turn && event.event === 'turn:error') { turn.status = 'error'; turn.error = event.data.error?.message ?? event.data.error; turn.errorDisplay = event.data.error?.displayMessage; turn.errorCode = event.data.errorCode; turn.endTime = Date.now(); }
+        if (turn && event.event === 'turn:complete') { turn.status = 'success'; delete turn.error; delete turn.errorDisplay; delete turn.errorCode; turn.endTime = Date.now(); }
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ ...event, createdAt: Date.now() })}\n\n`));
       }
       const terminal = events.find(event => ['turn:complete', 'turn:error', 'turn:abort'].includes(event.event));

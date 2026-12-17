@@ -18,6 +18,13 @@ export function isAbortError(error: unknown): error is AbortError {
   return error instanceof AbortError;
 }
 
+/** 仅显式提供的非空字符串可用于向用户展示。 */
+export function getErrorDisplayMessage(error: unknown): string | undefined {
+  if (error === null || (typeof error !== "object" && typeof error !== "function")) return undefined;
+  const message = (error as { displayMessage?: unknown }).displayMessage;
+  return typeof message === "string" && message.trim() ? message : undefined;
+}
+
 /** Stop waiting on abort. The underlying operation still receives its own signal. */
 export function waitForResultOrAbort<T>(
   start: () => Promise<T>,

@@ -390,6 +390,8 @@ export interface TurnRecord {
   status: "success" | "abort" | "error";
   /** 错误信息（status === 'error' 时有值） */
   error?: string;
+  /** 调用方明确指定的用户可见错误文案。 */
+  errorDisplay?: string;
   /** Agent 明确识别的稳定业务错误码；未知异常仅保留 error 原文。 */
   errorCode?: TurnErrorCode;
   /**

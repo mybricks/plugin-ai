@@ -1,6 +1,7 @@
 import { startBackgroundSubAgent, type BackgroundSubAgentRequest, type BackgroundSubAgentInfo } from "./sub-agent";
 import { getTurnsManager, isTurnsView, type TurnsManager } from "./history/turns";
 import { randomUUID } from "./uuid";
+import { getErrorDisplayMessage } from "./errors";
 import type { ToolDescriptor } from "./types/request";
 import { AgentEvents } from "./events";
 import { HistoryManager } from "./history/manager";
@@ -666,6 +667,7 @@ export class Agent {
     }
     turn.status = "success";
     turn.error = undefined;
+    turn.errorDisplay = undefined;
     turn.errorCode = undefined;
     turn.endTime = undefined;
 
@@ -702,6 +704,7 @@ export class Agent {
     // 重置 turn 状态
     turn.status = "success";
     turn.error = undefined;
+    turn.errorDisplay = undefined;
     turn.errorCode = undefined;
 
     const finishAbortedTurn = async (): Promise<void> => {
@@ -971,6 +974,7 @@ export class Agent {
             turn.endTime = Date.now();
             turn.status = "error";
             turn.error = String((failure as any)?.message ?? failure);
+            turn.errorDisplay = getErrorDisplayMessage(failure);
             turn.errorCode = "MODEL_ERROR";
             await this._saveTurnRecord(turn, persistMode);
             this.events.emit("turn:error", { error: failure, errorCode: turn.errorCode });

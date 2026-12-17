@@ -21,22 +21,29 @@ export const networkErrorCase: TestCase = {
   ]),
 };
 
+const businessErrorRequest = async ({ emits }: RequestAsStreamParams): Promise<void> => {
+  const error = Object.assign(new Error("Upstream returned 403"), {
+    displayMessage: "账户额度不足，请联系管理员",
+  });
+  emits.error(error);
+};
+
 export const requestBusinessErrorMessageCase: TestCase = {
   id: "request-business-error-message",
   name: "接口业务错误文案",
   group: "网络中断",
   priority: "P0",
-  description: "模拟接口 429 返回后 request 层透传业务错误 message",
+  description: "自定义 LLM provider 通过错误的 displayMessage 指定展示文案",
   expectedBehavior:
-    "消息气泡进入 error 状态，直接显示“当前使用已达上限，请明天再试”，不展示通用模型服务异常文案。",
+    "发送消息后显示“账户额度不足，请联系管理员”，不显示原始错误或通用模型服务异常文案。",
   initialTurns: [],
-  request: makeScriptedRequest([
-    {
-      type: "error",
-      error: new Error("当前使用已达上限，请明天再试"),
-      delayMs: 300,
-    },
-  ]),
+  llm: { providers: [{
+    providerId: "business-error-test",
+    models: [{ id: "business-error", name: "业务错误测试模型" }],
+    request: businessErrorRequest,
+  }] },
+  request: businessErrorRequest,
+  agentOptions: { retry: { maxRetries: 0 } },
 };
 
 export const networkErrorDelayedCase: TestCase = {

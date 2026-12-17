@@ -83,11 +83,14 @@ try {
   await modelAgent.requestAI({ turnId: 'model-turn', message: '测试模型' });
   assert.match(modelAgent.getTurns()[0].error, /模型服务报错：请求失败/);
   assert.equal(modelAgent.getTurns()[0].errorCode, 'MODEL_ERROR');
+  assert.equal(modelAgent.getTurns()[0].errorDisplay, '账户额度不足，请联系管理员');
+  assert.equal(modelEvents.find(event => event.name === 'turn:error').data.error.displayMessage, '账户额度不足，请联系管理员');
   await modelAgent.retry('model-turn');
   assert.match(modelAgent.getTurns()[0].error, /模型服务报错：重试仍然失败/);
   await modelAgent.retry('model-turn');
   assert.equal(modelAgent.getTurns()[0].status, 'success');
   assert.equal(modelAgent.getTurns()[0].error, undefined);
+  assert.equal(modelAgent.getTurns()[0].errorDisplay, undefined);
   assert.equal(modelEvents.filter(event => event.name === 'llm:start').length, 3);
   assert.equal(modelEvents.filter(event => event.name === 'turn:error').length, 2);
   assert.equal(modelFixture.calls.filter(call => call.path.endsWith('/run')).length, 1);

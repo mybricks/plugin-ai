@@ -39,7 +39,8 @@ import type { ModelSelection } from "../../../../../request/src";
 import { getPluginLocale, lang } from "../../../i18n";
 
 /** 将通用网络失败映射为用户友好的提示；其余错误保留原始 message。 */
-function toUserFriendlyError(msg?: string, errorCode?: TurnErrorCode): string {
+function toUserFriendlyError(msg?: string, errorCode?: TurnErrorCode, errorDisplay?: string): string {
+  if (typeof errorDisplay === "string" && errorDisplay.trim()) return errorDisplay;
   const rawCode = errorCode ?? msg;
   const code = rawCode === "TURN_INCOMPLETE" || rawCode === "TURN_INTERRUPTED"
     ? "TURN_INCOMPLETE"
@@ -529,7 +530,7 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
             {/* 错误 */}
             {record.status === "error" && (record.error || record.errorCode) && (
               <div className={css["ai-chat-error-code-block"]}>
-                <div className={css["ai-chat-error-content"]}>{toUserFriendlyError(record.error, record.errorCode)}</div>
+                <div className={css["ai-chat-error-content"]}>{toUserFriendlyError(record.error, record.errorCode, record.errorDisplay)}</div>
                 {onRetry && (
                   <div className={css["ai-chat-error-actions"]}>
                     {(!record.errorCode || record.errorCode === "MODEL_ERROR") && modelSelector && modelSelector.models.length > 1 && (

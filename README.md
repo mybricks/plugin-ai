@@ -201,6 +201,17 @@ const provider: CustomProviderConfig = {
 };
 ```
 
+自定义请求失败时，可通过错误对象的 `displayMessage` 指定聊天界面展示的文案。`message` 保留原始错误信息；不提供非空 `displayMessage` 时，界面显示统一的模型服务异常提示。
+
+```ts
+const error = Object.assign(new Error("Upstream returned 403"), {
+  displayMessage: "账户额度不足，请联系管理员",
+});
+emits.error(error);
+```
+
+错误仍遵循 Agent 的重试配置，最终请求失败后才会展示文案。turn 记录使用 `errorDisplay` 字段保存该文案。
+
 模型请求默认启用空响应重试和 3 分钟空闲超时。模型结束前若没有收到正文、思考、工具调用、用量或结束原因回调，将按重试配置重试；空闲超时使用相同的回调判断。两者都只判断回调是否触发，不检查参数是否为空。
 
 可在 Agent 配置中调整空闲超时时间：

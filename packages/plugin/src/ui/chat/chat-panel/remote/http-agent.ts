@@ -1,4 +1,5 @@
 import type { BackgroundSubAgentInfo, SubAgentCreatedInfo } from "../../../../../../agent/src";
+import { getErrorDisplayMessage } from "../../../../../../agent/src/errors";
 import {
   AgentEvents,
   applyChildAgentEvent,
@@ -1274,6 +1275,7 @@ export class HttpAgent {
       this.completedSettledHookTurns.delete(turnId);
       turn.status = "success";
       delete turn.error;
+      delete turn.errorDisplay;
       delete turn.errorCode;
       delete turn.endTime;
       return;
@@ -1435,6 +1437,7 @@ export class HttpAgent {
           : undefined;
       const knownErrorCode = normalizeTurnErrorCode(data.errorCode) ?? normalizeTurnErrorCode(errorMessage);
       if (knownErrorCode) turn.errorCode = knownErrorCode;
+      turn.errorDisplay = getErrorDisplayMessage(data.error);
       if (data.error && typeof data.error.message === "string") {
         turn.error = data.error.message;
       } else if (data.error !== undefined) {
@@ -2071,9 +2074,9 @@ function classifyHttpError(error: unknown): TurnRecord["errorCode"] {
   return undefined;
 }
 
-function serializeError(error: unknown): { message: string; name?: string } {
+function serializeError(error: unknown): { message: string; name?: string; displayMessage?: string } {
   if (error instanceof Error) {
-    return { message: error.message, name: error.name };
+    return { message: error.message, name: error.name, displayMessage: getErrorDisplayMessage(error) };
   }
   return { message: String(error) };
 }
