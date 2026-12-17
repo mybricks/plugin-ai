@@ -37,14 +37,13 @@ function getWorkspaceId() {
   return pathId ? decodeURIComponent(pathId) : (queryId ?? '')
 }
 
-type Scenario = 'local' | 'task' | 'task-overview' | 'audit' | 'remote' | 'mcp'
+type Scenario = 'local' | 'task' | 'task-overview' | 'audit' | 'remote'
 function getScenario(): Scenario {
   const value = new URLSearchParams(window.location.search).get('scene')
   return value === 'task' ||
     value === 'task-overview' ||
     value === 'audit' ||
-    value === 'remote' ||
-    value === 'mcp'
+    value === 'remote'
     ? value
     : 'local'
 }
@@ -168,7 +167,6 @@ function Landing() {
               ],
               ['audit', '领域审计', '开启 audit-domain 插件，测试领域审计工具'],
               ['remote', '服务端 Agent', '连接本地 aicode-agents'],
-              ['mcp', 'MCP 测试', '通过本地 MCP 连接设计器和虚拟文件'],
             ] as const
           ).map(([value, title, description]) => (
             <button
@@ -495,11 +493,6 @@ export default function App() {
   const [isClearing, setIsClearing] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
   const [isLocaleOpen, setIsLocaleOpen] = useState(false)
-  const [mcpStatus, setMcpStatus] = useState<
-    'connecting' | 'connected' | 'disconnected'
-  >('disconnected')
-  const [mcpEntered, setMcpEntered] = useState(false)
-  const [mcpActivity, setMcpActivity] = useState('')
   const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
@@ -558,26 +551,6 @@ export default function App() {
             workspaceId: id,
           },
           tools: [Tools.createAskQuestions()],
-        }
-        break
-      case scenario === 'mcp':
-        sceneParams = {
-          mcp: {
-            bridgeUrl: '/__plugin-ai/bridge',
-            workspaceId: id,
-            onStatus: setMcpStatus,
-            onWorkspaceChange: setMcpEntered,
-            onActivity: setMcpActivity,
-            tools: [
-              'read_file',
-              'write_file',
-              'edit_file',
-              'multi_edit',
-              'delete_file',
-              'grep_search',
-              'check-status',
-            ],
-          },
         }
         break
     }
@@ -720,27 +693,6 @@ export default function App() {
   return (
     <main className="designer-page">
       {scenario === 'remote' && <FaultControl />}
-      {scenario === 'mcp' && (
-        <div className="fault-control">
-          <strong>
-            MCP 测试 ·{' '}
-            {mcpStatus === 'connected'
-              ? '已连接'
-              : mcpStatus === 'connecting'
-                ? '连接中'
-                : '未连接'}
-          </strong>
-          <span>
-            工作区 {id} · {mcpEntered ? 'Codex 已进入' : '未进入'}
-            {mcpActivity ? ` · 最近操作：${mcpActivity}` : ''}
-          </span>
-          <details>
-            <summary>本地 Codex 连接信息</summary>
-            <p>MCP 地址：{window.location.origin}/__plugin-ai/mcp</p>
-            <p>无需令牌。完整配置步骤见 packages/mcp/README.md。</p>
-          </details>
-        </div>
-      )}
       {replay && (
         <section className="replay-panel" aria-label="rxai 复现控制">
           <strong>rxai 复现</strong>

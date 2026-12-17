@@ -2,8 +2,6 @@ import React from "react";
 import { isCustomAgent } from "../agent-selection";
 import { connectCurrentClient } from "../client-connect";
 import { buildDevelopmentGuideContext } from "../../../kit/src";
-import { createMcpAttach } from "../mcp/attach";
-import type { McpBridgeOptions } from "../mcp/browser-bridge";
 import {
   createAgentSandboxFromV1,
   DEFAULT_CONFIG_DIR_NAME,
@@ -243,7 +241,6 @@ export interface SetupSandboxParams {
   getDesignerSnapshot?: () => Promise<unknown>;
   skillAgent?: { onSave?: () => Promise<string> };
   createAgent?: import("./connect-shared").CreateAgent;
-  mcp?: McpBridgeOptions;
   requestAsStream: RequestAsStreamFn;
   /** 该 plugin 实例的模型路由命名空间；模型选择按 agentKey 在其内部隔离。 */
   llmPluginKey?: string;
@@ -317,7 +314,6 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
     createAgent, requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles: syncableInitialFiles, skills, plugins, promptSections, tools, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, disabledHandler, history, remoteAgent, sender, agentRuntimeRefs,
   };
 
-  let attachMcp: ReturnType<typeof createMcpAttach> | undefined;
 
   window._sandbox_ = {
     connectToAI(comId: string, config: RegistSandBoxConfig): ConnectToAIResult {
@@ -359,10 +355,6 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
           codeRules, designRules,
           libraries: config.designer ? await config.designer.getEffectiveLibraries() : [],
         }), getDesignerSnapshot, skillAgent);
-      }
-      if (params.mcp) {
-        attachMcp ??= createMcpAttach(params.mcp, pluginParams);
-        attachMcp(comId, config, result);
       }
       return result;
     },

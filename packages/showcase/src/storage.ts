@@ -2,7 +2,7 @@ import { sanitizeForIndexedDB } from "./sanitize-for-indexeddb";
 
 const DB_NAME = "@mybricks/plugin-ai/showcase/designs";
 const STORE_NAME = "dumps";
-export type LocalScenario = "local" | "task" | "task-overview" | "audit" | "mcp";
+export type LocalScenario = "local" | "task" | "task-overview" | "audit";
 
 type DumpRecord = { id: string; dump: unknown; updatedAt: number };
 export type DumpSummary = Pick<DumpRecord, "id" | "updatedAt">;

@@ -158,8 +158,6 @@ export interface PluginAIParams {
   getDesignerSnapshot?: () => Promise<unknown>;
   /** 宿主提供给 Skill Agent 的能力。 */
   skillAgent?: { onSave?: () => Promise<string> };
-  /** Optional connection to an explicitly configured Node MCP bridge. */
-  mcp?: import("./mcp/browser-bridge").McpBridgeOptions;
   name?: string;
   user?: { name?: string; avatar?: string };
   /** 插件命名空间，用于隔离多实例的 agent 存储和队列，必填 */
@@ -322,7 +320,6 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     renderAttachmentSuffix,
     renderHeaderExtra,
     mentions,
-    mcp,
   } = params;
 
   const clientConnectPort = getClientConnectPort();
@@ -432,7 +429,6 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     clientConnectPort,
     getDesignerSnapshot,
     skillAgent,
-    mcp,
     requestAsStream,
     llmPluginKey: pluginKey,
     configDirName: resolvedConfigDirName,

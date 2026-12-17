@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { createPluginAiMcp } from "../mcp/src/index.js";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath, URL } from "node:url";
@@ -74,7 +73,7 @@ function uiFileName(id: string): string {
 // Local development storage. Files remain ordinary MyBricks JSON .ui files.
 function uiFileStorage(port: number): Plugin {
   const root = path.join(showcaseRoot, "ui-files");
-  const scenes = new Set(["local", "task", "task-overview", "audit", "mcp"]);
+  const scenes = new Set(["local", "task", "task-overview", "audit"]);
   return {
     name: "showcase-ui-file-storage",
     configureServer(server) {
@@ -193,19 +192,8 @@ export default defineConfig(({ mode }) => {
     : undefined;
 
   const port = Number(env.SHOWCASE_PORT || 5200);
-  const mcp = createPluginAiMcp({ target: "codex", allowedOrigins: [`http://localhost:${port}`, `http://127.0.0.1:${port}`] });
-  // Showcase-only wiring of the generic Node handlers, not a reusable Vite adapter.
-  const showcaseMcp: Plugin = {
-    name: "showcase-mcp-test",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => { if (!mcp.handleRequest(req, res)) next(); });
-      server.httpServer?.on("upgrade", (req, socket, head) => { mcp.handleUpgrade(req, socket, head); });
-      server.httpServer?.once("listening", () => console.info(`\n[showcase MCP] URL: http://127.0.0.1:${port}/__plugin-ai/mcp\n`));
-      server.httpServer?.once("close", () => mcp.close());
-    },
-  };
   return {
-    plugins: [showcaseMcp, uiFileStorage(port), rxaiFileStorage(port), markdownAsText(), lessAsCssModules(), react()],
+    plugins: [uiFileStorage(port), rxaiFileStorage(port), markdownAsText(), lessAsCssModules(), react()],
     resolve: {
     alias: [
       { find: /^react$/, replacement: bridge("react") },
