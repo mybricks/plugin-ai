@@ -47,7 +47,7 @@ const Header = ({ onClear, onExport, title, disabled = false, renderExtra }: Hea
       </div>
       <div className={css.right}>
         <Tooltip
-          placement="bottom"
+          placement="bottomRight"
           title={() => exportActionRef.current?.dataset.mybricksTip ?? "导出会话记录"}
           color="var(--mybricks-color-primary, #FA6400)"
           overlayInnerStyle={{ fontSize: 12, borderRadius: 6 }}
