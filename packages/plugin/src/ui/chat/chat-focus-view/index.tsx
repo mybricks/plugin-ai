@@ -16,6 +16,8 @@ export interface ChatFocusViewProps {
   onUpload?: (file: File) => Promise<string>;
   /** 占位符文案 */
   placeholder?: string;
+  /** 立即发送后通知宿主。 */
+  onSent?: () => void;
 }
 
 // ─── dom chip 类型定义 ────────────────────────────────────────────────────────
@@ -52,6 +54,7 @@ chipRegistry.register(domChipDef);
  */
 const ChatFocusView = ({
   onUpload,
+  onSent,
   placeholder = lang.chat.focusPlaceholder(),
 }: ChatFocusViewProps) => {
   const senderRef = useRef<SenderRef>(null);
@@ -88,9 +91,10 @@ const ChatFocusView = ({
     const meta = requestChips.length ? { chips: requestChips } : undefined;
 
     if (isCustomAgent(context.pluginParams.createAgent)) {
-      return agent.requestAI(chipRegistry.formatRequestParams({ message: requestMessage, attachments, ...(meta ? { meta } : {}) }));
+      return agent.requestAI(chipRegistry.formatRequestParams({ message: requestMessage, attachments, ...(meta ? { meta } : {}) })).then(() => onSent?.());
     }
-    ensureAIPanelOpen(comId).then(() => {
+    return ensureAIPanelOpen(comId).then(() => {
+      if (context.aiQueue.blockIfDisabled(agent)) return;
       context.aiQueue.send(
         agent,
         async () => {
@@ -99,6 +103,7 @@ const ChatFocusView = ({
         },
         { message: requestMessage, attachments: params.attachments, ...(meta ? { meta } : {}) }
       );
+      onSent?.();
     });
   };
 

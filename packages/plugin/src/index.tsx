@@ -511,8 +511,8 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
           };
 
           return {
-            renderMessageBox() {
-              return <ComChatFocusView />;
+            renderMessageBox(params?: { close?: () => void }) {
+              return <ComChatFocusView onSent={() => params?.close?.()} />;
             },
             focus(params: AiServiceFocusParams) {
               console.log('focus:params', params)
