@@ -79,10 +79,42 @@ function turnsToMessageRecords(turns: TurnRecord[]): MessageRecord[] {
     .map((turn) => ({
       ...turn,
       status: !turn.endTime && turn.status === "success" ? "pending" : turn.status,
-      iterations: turn.iterations.map((iter) =>
-        (iter as any).iterId ? iter : { ...iter, iterId: nextIterId() }
-      ) as UIIteration[],
+      iterations: turn.iterations.map((iter) => {
+        const withId = ((iter as any).iterId ? iter : { ...iter, iterId: nextIterId() }) as UIIteration;
+        return finalizeIterOnEndedTurn(withId, turn);
+      }),
     }));
+}
+
+/**
+ * 已终态的 turn 不应残留"进行中"的 iter：异常中断时上游可能只写了 turn.endTime，
+ * 未逐项关闭 iter，这里用 turn.endTime 兜底，避免 ElapsedTime 一直实时计时。
+ * 与实时 turn:abort / turn:error 处理对齐：error / abort 轮中仍 pending 的工具一并置为失败；
+ * success 轮不动工具状态（后台异步子任务在父轮成功时仍 pending 属正常，由 SubAgentRenderer 解释）。
+ * pending 中的 turn（含 success 无 endTime 的断点续跑）不做任何处理。
+ */
+function finalizeIterOnEndedTurn(iter: UIIteration, turn: TurnRecord): UIIteration {
+  const turnEndTime = turn.endTime;
+  if (turnEndTime == null) return iter;
+  if (isWarmupIteration(iter)) {
+    return iter.endTime === undefined ? { ...iter, endTime: turnEndTime } : iter;
+  }
+  const iterEndTime = iter.endTime === undefined ? turnEndTime : iter.endTime;
+  let toolCalls = iter.toolCalls;
+  if ((turn.status === "error" || turn.status === "abort") && iter.toolCalls.some((tool) => tool.status === "pending")) {
+    toolCalls = iter.toolCalls.map((tool) =>
+      tool.status === "pending"
+        ? {
+            ...tool,
+            status: "error" as const,
+            execEndTime: tool.execEndTime || turnEndTime,
+            error: tool.error ?? turn.error ?? (turn.status === "abort" ? "Aborted" : "Turn ended"),
+          }
+        : tool
+    );
+  }
+  if (iterEndTime === iter.endTime && toolCalls === iter.toolCalls) return iter;
+  return { ...iter, endTime: iterEndTime, toolCalls };
 }
 
 async function loadMessageRecords(agent: AgentPort): Promise<MessageRecord[]> {
@@ -377,7 +409,7 @@ function useAgentEvents(
           status: "abort",
           endTime: now,
           iterations: turn.iterations.map((iter) => {
-            if (isWarmupIteration(iter)) return iter;
+            if (isWarmupIteration(iter)) return iter.endTime === undefined ? { ...iter, endTime: now } : iter;
             const hasEndTime = iter.endTime === undefined ? { endTime: now } : {};
             return {
               ...iter,
@@ -407,10 +439,13 @@ function useAgentEvents(
           status: "error",
           error: errorMsg,
           errorCode,
+          endTime: now,
           iterations: turn.iterations.map((iter) => {
-            if (isWarmupIteration(iter)) return iter;
+            if (isWarmupIteration(iter)) return iter.endTime === undefined ? { ...iter, endTime: now } : iter;
+            const hasEndTime = iter.endTime === undefined ? { endTime: now } : {};
             return {
               ...iter,
+              ...hasEndTime,
               toolCalls: iter.toolCalls.map((tool) =>
                 tool.status === "pending"
                   ? { ...tool, status: "error" as const, execEndTime: tool.execEndTime || now, error: errorMsg }

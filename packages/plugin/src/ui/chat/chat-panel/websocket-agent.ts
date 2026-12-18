@@ -1385,6 +1385,20 @@ export class WebSocketAgent {
     turn.status = status;
     turn.endTime = Date.now();
     if (error) turn.error = String((error as any)?.message ?? error);
+    // 异常路径（流中断 / error 事件 / 用户停止）不会经过 closeLLMIter，
+    // 当前 iter 与其 remote 工具可能仍无终态；这里统一收口后再持久化，
+    // 避免历史重新加载时耗时展示继续计时。success 路径的异步子任务工具保持原状。
+    for (const iter of turn.iterations) {
+      if ("type" in iter) continue;
+      if (iter.endTime === undefined) iter.endTime = turn.endTime;
+      if (status === "success") continue;
+      for (const call of iter.toolCalls) {
+        if (call.status !== "pending") continue;
+        call.status = "error";
+        call.execEndTime = turn.endTime;
+        call.error = call.error ?? turn.error ?? (status === "abort" ? "Aborted" : "Turn ended");
+      }
+    }
     // 插话轮（steer 流 / delivered 后新开的一轮）也会设置 activeTurnId，必须在这里释放，
     // 否则下一次正常发送会被 requestAI 的互斥守卫拦下（"turn is already running"）。
     if (this.activeTurnId === turn.id) this.activeTurnId = undefined;
