@@ -1,4 +1,5 @@
 import React from "react";
+import { Tooltip } from "antd";
 import classNames from "classnames";
 import { Delete, Export } from "../../components/icons";
 import { context } from "../../../context";
@@ -18,29 +19,48 @@ interface HeaderProps {
 }
 
 const Header = ({ onClear, onExport, title, disabled = false, renderExtra }: HeaderProps) => {
+  const clearActionRef = React.useRef<HTMLDivElement>(null);
+  const exportActionRef = React.useRef<HTMLDivElement>(null);
+
   return (
     <div className={css.header}>
       <div className={css.left}>
         <span className={css.title}>{title ?? context.name}</span>
         <div className={css.actions}>
-          <div
-            className={classNames(css.action, { [css.disabled]: disabled })}
-            data-mybricks-tip={lang.header.clearHistory()}
-            onClick={disabled ? undefined : onClear}
+          <Tooltip
+            placement="bottom"
+            title={() => clearActionRef.current?.dataset.mybricksTip ?? "清空会话记录"}
+            color="var(--mybricks-color-primary, #FA6400)"
+            overlayInnerStyle={{ fontSize: 12, borderRadius: 6 }}
           >
-            <Delete />
-          </div>
+            <div
+              ref={clearActionRef}
+              className={classNames(css.action, { [css.disabled]: disabled })}
+              data-mybricks-tip={lang.header.clearHistory()}
+              onClick={disabled ? undefined : onClear}
+            >
+              <Delete />
+            </div>
+          </Tooltip>
           {renderExtra?.()}
         </div>
       </div>
       <div className={css.right}>
-        <div
-          className={classNames(css.action, css.export)}
-          data-mybricks-tip={lang.header.exportHistory()}
-          onClick={onExport}
+        <Tooltip
+          placement="bottom"
+          title={() => exportActionRef.current?.dataset.mybricksTip ?? "导出会话记录"}
+          color="var(--mybricks-color-primary, #FA6400)"
+          overlayInnerStyle={{ fontSize: 12, borderRadius: 6 }}
         >
-          <Export />
-        </div>
+          <div
+            ref={exportActionRef}
+            className={classNames(css.action, css.export)}
+            data-mybricks-tip={lang.header.exportHistory()}
+            onClick={onExport}
+          >
+            <Export />
+          </div>
+        </Tooltip>
       </div>
     </div>
   );
