@@ -1,11 +1,11 @@
 import { codexIcon } from './codex-icon';
 
-const BASE_AGENT_STYLE = {
+export const BASE_AGENT_STYLE = {
   color: 'var(--mybricks-color-primary, #FA6400)',
   icon: undefined as string | undefined,
 };
 
-const AGENT_STYLES: Record<string, typeof BASE_AGENT_STYLE> = {
+export const AGENT_STYLES: Record<string, typeof BASE_AGENT_STYLE> = {
   codex: {
     color: '#171717',
     icon: codexIcon,
@@ -17,19 +17,21 @@ const AGENT_STYLES: Record<string, typeof BASE_AGENT_STYLE> = {
 };
 
 /** Persistent connection indicator shared by the client transport and playground. */
-export function createConnectionIndicator() {
+export function createConnectionIndicator(onActivityChange?: (activity: string | undefined) => void) {
   let badge: HTMLDivElement | undefined;
   let badgeIcon: HTMLDivElement | undefined;
   let badgeLabel: HTMLDivElement | undefined;
   let badgeTail: HTMLSpanElement | undefined;
   let clientName = '本地 Agent';
   let activeLabel = '';
+  let notice = '';
   let hovered = false;
+  let visible = true;
   let activityTimer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   const updateBadge = () => {
     if (!badge || !badgeIcon || !badgeLabel) return;
-    const description = `已连接 ${clientName}，${clientName} 可能会操作你的文件`;
+    const description = notice || `已连接 ${clientName}，${clientName} 可能会操作你的文件`;
     badge.setAttribute('aria-label', activeLabel || description);
     badgeLabel.firstChild!.textContent = activeLabel || description;
     badgeLabel.style.display = activeLabel || hovered ? 'block' : 'none';
@@ -43,6 +45,7 @@ export function createConnectionIndicator() {
     if (activityTimer) clearTimeout(activityTimer);
     activityTimer = undefined;
     activeLabel = '';
+    onActivityChange?.(undefined);
     hovered = false;
     badge?.remove();
     badge = undefined;
@@ -60,6 +63,7 @@ export function createConnectionIndicator() {
       width: '36px', height: '36px',
       font: '13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif',
     });
+    element.style.display = visible ? '' : 'none';
     const label = document.createElement('div');
     Object.assign(label.style, {
       position: 'absolute', right: '0', bottom: '46px',
@@ -145,14 +149,17 @@ export function createConnectionIndicator() {
       : ['write_file', 'multi_write', 'edit_file', 'multi_edit', 'delete_file'].includes(name ?? '')
         ? '正在操作文件'
         : '正在使用设计器';
+    onActivityChange?.(activeLabel);
     updateBadge();
     const started = Date.now();
     const currentGeneration = generation;
     return () => {
       if (currentGeneration !== generation) return;
       if (activityTimer) clearTimeout(activityTimer);
-      activityTimer = setTimeout(() => { activeLabel = ''; activityTimer = undefined; updateBadge(); }, Math.max(0, 700 - (Date.now() - started)));
+      activityTimer = setTimeout(() => { activeLabel = ''; activityTimer = undefined; onActivityChange?.(undefined); updateBadge(); }, Math.max(0, 700 - (Date.now() - started)));
     };
   };
-  return { show: showBadge, hide: hideBadge, setClientName: updateClientName, startActivity };
+  const setVisible = (value: boolean) => { visible = value; if (badge) badge.style.display = value ? '' : 'none'; };
+  const setNotice = (value: string) => { notice = value; updateBadge(); };
+  return { show: showBadge, hide: hideBadge, setVisible, setNotice, setClientName: updateClientName, startActivity };
 }

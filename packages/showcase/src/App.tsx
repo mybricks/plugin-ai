@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import pluginAI from '@plugin/index'
+import pluginAI, { AgentConnectionIndicator } from '@plugin/index'
 import type { PluginAIParams } from '@plugin/index'
 import { IDBHistory, Tools } from '@agent/index'
 import {
@@ -53,7 +53,15 @@ function workspaceUrl(
   scenario: Scenario,
   source: StorageSource = 'indexeddb',
 ) {
-  return `/app/${encodeURIComponent(id)}?scene=${scenario}&source=${source}`
+  const params = new URLSearchParams({ scene: scenario, source })
+  const connectTo = new URLSearchParams(window.location.search).get('connectTo')
+  if (connectTo) params.set('connectTo', connectTo)
+  return `/app/${encodeURIComponent(id)}?${params}`
+}
+
+function landingUrl() {
+  const connectTo = new URLSearchParams(window.location.search).get('connectTo')
+  return connectTo ? `/?${new URLSearchParams({ connectTo })}` : '/'
 }
 
 function promptFileName(id: string, source: StorageSource): string | null {
@@ -684,7 +692,7 @@ export default function App() {
   if (loadError)
     return (
       <main className="status error">
-        {loadError} <a href="/">返回场景入口</a>
+        {loadError} <a href={landingUrl()}>返回场景入口</a>
       </main>
     )
   if (!Designer || !config)
@@ -774,7 +782,8 @@ export default function App() {
             config={config}
             toolbar={() => (
               <div className="toolbar">
-                <a className="text-button" href="/">场景入口</a>
+                <AgentConnectionIndicator />
+                <a className="text-button" href={landingUrl()}>场景入口</a>
                 {scenario !== 'remote' && (
                   <button className="text-button" disabled={isSaving} onClick={() => void save()}>
                     {isSaving ? '保存中…' : '保存'}

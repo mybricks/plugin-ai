@@ -55,6 +55,8 @@ export type { AgentEventMap, AgentHooks, CodeAgentPlugin, CodeAgentPluginFactory
 export { createRequestAsStream, createOnUpload } from "../../request/src";
 export type { RequestAsStreamFn } from "../../request/src";
 export { openSetting, closeSetting, SettingModal } from "./ui/setting";
+export { AgentConnectionIndicator, useAgentConnection } from "./client-connect/connection-indicator";
+export type { AgentConnectionState, AgentConnectionStatus } from "./client-connect/connection-state";
 export type { SettingModalProps } from "./ui/setting";
 export type { AgentRuntimeConfig, RemoteAgentConfig, ConnectToAIResult, Designer, CanvasTypeContext, Hooks, RegistSandBoxConfig, SandboxAPI, SandboxHelpers, SandboxConfig, SendToAgentParams, SenderOptions, PluginGetUserContextMessage, ProjectContext, VirtualFilesRuntimeContext, ChatChipRemoveHandler, SandboxChipConfig, SandboxChipRecordConfig, SandboxChipsConfig } from "./sandbox";
 export type { MentionProvider, MentionMenuItem } from "./ui/components/types";

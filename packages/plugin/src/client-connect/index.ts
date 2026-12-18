@@ -1,5 +1,6 @@
 import { createConnectionIndicator } from './indicator';
 import { resolveSkillMeta } from '../../../agent/src/code-agent/skills';
+import { hasEmbeddedIndicator, subscribeIndicatorPlacement, updateConnectionState } from './connection-state';
 
 export interface ClientConnectOptions {
   port: number;
@@ -20,7 +21,11 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
   let queue = Promise.resolve();
   let activeSaves = 0;
   let finishSaving: (() => void) | undefined;
-  const indicator = createConnectionIndicator();
+  const indicator = createConnectionIndicator(activity => updateConnectionState({ activity }));
+  const syncPlacement = () => indicator.setVisible(!hasEmbeddedIndicator());
+  syncPlacement();
+  const unsubscribePlacement = subscribeIndicatorPlacement(syncPlacement);
+  updateConnectionState({ enabled: true, status: 'connecting', clientName: undefined, activity: undefined });
   const refreshTools = async () => {
     tools = (agent.getToolDefinitions ? await agent.getToolDefinitions() : (agent.getTools?.() ?? []).map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters }))).filter(tool => !excluded(tool.name));
     return tools;
@@ -53,13 +58,14 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
         url.searchParams.delete('connectTo');
         ws.send(JSON.stringify({ type: 'register', tools, page: { url: url.href, title: document.title } }));
         indicator.show();
+        updateConnectionState({ status: 'connected' });
       };
       ws.onmessage = event => {
         let message: any;
         try { message = JSON.parse(event.data); } catch { return; }
         if (message?.type === 'connected' && typeof message.clientName === 'string') {
           const name = message.clientName.trim();
-          if (name && name.length <= 60 && !/[\u0000-\u001f\u007f]/.test(name)) indicator.setClientName(name);
+          if (name && name.length <= 60 && !/[\u0000-\u001f\u007f]/.test(name)) { indicator.setClientName(name); updateConnectionState({ clientName: name }); }
           return;
         }
         if (message?.type === 'activity' && message.operation === 'save') {
@@ -106,11 +112,24 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
           }
         });
       };
-      ws.onclose = () => { activeSaves = 0; finishSaving = undefined; indicator.hide(); if (!stopped) retry = setTimeout(connect, 2000); };
+      ws.onclose = event => {
+        if (stopped) return;
+        activeSaves = 0;
+        finishSaving = undefined;
+        indicator.hide();
+        if (event.code === 4001) {
+          indicator.setNotice('Agent 可能打开了多个页面，已被其他页面抢占，此页面可关闭');
+          indicator.show();
+          updateConnectionState({ status: 'replaced', activity: undefined });
+          return;
+        }
+        updateConnectionState({ status: 'disconnected' });
+        retry = setTimeout(connect, 2000);
+      };
       ws.onerror = () => ws.close();
-    } catch (error) { console.error('[plugin-ai] clientConnect failed', error); if (!stopped) retry = setTimeout(connect, 2000); }
+    } catch (error) { console.error('[plugin-ai] clientConnect failed', error); if (!stopped) { updateConnectionState({ status: 'disconnected', activity: undefined }); retry = setTimeout(connect, 2000); } }
   };
-  const stop = () => { stopped = true; indicator.hide(); if (retry) clearTimeout(retry); socket?.close(); };
+  const stop = () => { if (stopped) return; stopped = true; unsubscribePlacement(); indicator.hide(); updateConnectionState({ status: 'disconnected', activity: undefined }); if (retry) clearTimeout(retry); socket?.close(); };
   if (options.signal?.aborted) stop();
   else { options.signal?.addEventListener('abort', stop, { once: true }); void connect(); }
   return () => { options.signal?.removeEventListener('abort', stop); stop(); };

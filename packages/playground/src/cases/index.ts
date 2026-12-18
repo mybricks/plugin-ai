@@ -150,6 +150,7 @@ import { longChipCase } from "./long-chip";
 import { renderAttachmentSuffixCase } from "./attachment-suffix";
 import { renderFocusCase } from "./render-focus";
 import { clientConnectIndicatorCase } from "./client-connect-indicator";
+import { clientConnectToolbarCase } from "./client-connect-toolbar";
 import { customActionBarCase } from "./action-bar";
 import { streamingRenderPerformanceCase } from "./render-performance";
 import { agentRuntimeSwitchCase } from "./agent-runtime";
@@ -324,6 +325,7 @@ export const ALL_CASES: TestCase[] = [
   renderAttachmentSuffixCase,
   renderFocusCase,
   clientConnectIndicatorCase,
+  clientConnectToolbarCase,
   customActionBarCase,
   mentionCustomCase,
   referMentionCase,
