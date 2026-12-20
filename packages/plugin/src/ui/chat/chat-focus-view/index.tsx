@@ -79,8 +79,12 @@ const ChatFocusView = ({
   }, [focusParams, contextDisabled]);
 
   const comId = focusParams?.comId ?? focusParams?.pageId;
-  const agentKey = comId ? context.getAgentKey(comId) : "";
-  const agent = comId ? context.agentMap.get(agentKey) : undefined;
+  let agentKey = comId ? context.getAgentKey(comId) : "";
+  let agent = comId ? context.agentMap.get(agentKey) : undefined;
+  if (comId && !agent) {
+    agentKey = context.resolveAgentKey(comId);
+    agent = context.agentMap.get(agentKey);
+  }
 
   const onSend: SenderProps["onSend"] = (params) => {
     if (contextDisabled || !agent || !comId) return;
