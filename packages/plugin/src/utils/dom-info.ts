@@ -71,7 +71,11 @@ export function createDomChip(focus?: AiServiceFocusParams): ChatChipInstance {
     id: createChatChipId(),
     type: DOM_CHIP_TYPE,
     label: focus?.focusArea?.title ?? focus?.title ?? lang.chat.focusElement(),
-    data: { ele: focus?.focusArea?.ele },
+    data: {
+      ele: focus?.focusArea?.ele,
+      comId: focus?.comId,
+      type: focus?.type,
+    },
   };
 }
 

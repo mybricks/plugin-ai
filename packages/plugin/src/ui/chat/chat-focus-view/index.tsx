@@ -27,7 +27,7 @@ export interface ChatFocusViewProps {
  * - 无自定义 render，使用默认 chip 样式（label 文字）。
  * - format：提取 DOM 类名、代码位置与结构摘要，供 LLM 理解上下文。
  *
- * chip 实例的 data 字段格式：{ ele?: HTMLElement }
+ * chip 实例的 data 字段格式：{ ele?: HTMLElement; comId?: string; type?: string }
  */
 const domChipDef: ChatChipDef = {
   type: DOM_CHIP_TYPE,

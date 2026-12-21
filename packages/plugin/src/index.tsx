@@ -540,6 +540,15 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
                 return;
               }
 
+              if (params.type === 'slot') {
+                // 无限画布，聚焦画布节点类型为 slot，没有 focusArea，需补齐
+                params.focusArea = {
+                  ele: document.querySelector('#_mybricks-geo-webview_')!.shadowRoot?.getElementById(params.comId!)!,
+                  title: params.title!,
+                  selector: `#${params.comId}`
+                }
+              }
+
               const currentFocus = params ?? undefined;
               if (isSameAiFocus(context.currentFocus, currentFocus)) {
                 return;
