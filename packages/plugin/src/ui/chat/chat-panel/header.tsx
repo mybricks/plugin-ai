@@ -28,14 +28,14 @@ const Header = ({ onClear, onExport, title, disabled = false, renderExtra, rende
         {renderExtra?.()}
       </div>
       <div className={classNames(css.right, css.actions)}>
-        <Tooltip title={lang.header.clearHistory()} side="bottom">
+        {/* <Tooltip title={lang.header.clearHistory()} side="bottom">
           <div
             className={classNames(css.action, { [css.disabled]: disabled })}
             onClick={disabled ? undefined : onClear}
           >
             <Delete />
           </div>
-        </Tooltip>
+        </Tooltip> */}
         <Tooltip title={lang.header.exportHistory()} side="bottom">
           <div className={classNames(css.action, css.export)} onClick={onExport}>
             <Export />
