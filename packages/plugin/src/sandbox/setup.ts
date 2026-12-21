@@ -354,7 +354,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
           designer: config.designer,
           promptSections: agentRuntimeRefs.get(key)?.current?.promptSections ?? promptSections,
           codeRules, designRules,
-        }), getDesignerSnapshot, skillAgent);
+        }), getDesignerSnapshot, skillAgent, config.hooks);
       }
       return result;
     },

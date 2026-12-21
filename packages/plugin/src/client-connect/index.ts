@@ -1,6 +1,7 @@
 import { createConnectionIndicator } from './indicator';
 import { resolveSkillMeta } from '../../../agent/src/code-agent/skills';
 import { hasEmbeddedIndicator, subscribeIndicatorPlacement, updateConnectionState } from './connection-state';
+import type { AgentHooks, TurnRecord } from '../../../agent/src';
 
 export interface ClientConnectOptions {
   port: number;
@@ -12,7 +13,7 @@ type ToolAgent = { initializePlugins?: () => Promise<unknown>; getTools?: () => 
 const excluded = (name: string) => name === 'init-project' || name === 'ask_questions' || /sub[-_]?agent/i.test(name) || name.startsWith('__');
 
 /** Independent transport for exposing the current designer's tools. */
-export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }): () => void {
+export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }, hooks?: AgentHooks): () => void {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new Error('clientConnect.port must be an integer between 1 and 65535');
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -21,6 +22,35 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
   let queue = Promise.resolve();
   let activeSaves = 0;
   let finishSaving: (() => void) | undefined;
+  let lifecycleQueue = Promise.resolve();
+  let activeTurn: TurnRecord | undefined;
+  const finishTurn = async (status: TurnRecord['status']) => {
+    if (!activeTurn) return;
+    const turn = activeTurn;
+    activeTurn = undefined;
+    turn.endTime = Date.now();
+    turn.status = status;
+    try { await hooks?.afterTurn?.(turn); }
+    catch (error) { console.error('[plugin-ai] client afterTurn failed', error); }
+  };
+  const updateLifecycle = (message?: { state: string; turnId: string; startTime: number }) => {
+    lifecycleQueue = lifecycleQueue.then(async () => {
+      if (!message || message.state !== 'running') {
+        if (!message || activeTurn?.id === message.turnId) await finishTurn(message?.state === 'stopped' ? 'success' : 'abort');
+        return;
+      }
+      if (activeTurn?.id === message.turnId) return;
+      await finishTurn('abort');
+      activeTurn = { id: message.turnId, startTime: message.startTime, userText: '', userAttachments: [], iterations: [], status: 'success' };
+      try {
+        await hooks?.beforeTurn?.({ message: '', formattedMessage: '', attachments: [] });
+        await hooks?.beforeRequest?.({});
+      } catch (error) {
+        await finishTurn('error');
+        throw error;
+      }
+    }).catch(error => console.error('[plugin-ai] client lifecycle failed', error));
+  };
   const indicator = createConnectionIndicator(activity => updateConnectionState({ activity }));
   const syncPlacement = () => indicator.setVisible(!hasEmbeddedIndicator());
   syncPlacement();
@@ -77,6 +107,10 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
           }
           return;
         }
+        if (message?.type === 'lifecycle' && ['running', 'stopped', 'interrupted'].includes(message.state) && typeof message.turnId === 'string' && Number.isFinite(message.startTime)) {
+          updateLifecycle(message);
+          return;
+        }
         if (!message || typeof message.id !== 'string') return;
         queue = queue.then(async () => {
           const finishActivity = activeSaves ? undefined : indicator.startActivity(message);
@@ -113,6 +147,7 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
         });
       };
       ws.onclose = event => {
+        updateLifecycle();
         if (stopped) return;
         activeSaves = 0;
         finishSaving = undefined;
@@ -129,7 +164,7 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
       ws.onerror = () => ws.close();
     } catch (error) { console.error('[plugin-ai] clientConnect failed', error); if (!stopped) { updateConnectionState({ status: 'disconnected', activity: undefined }); retry = setTimeout(connect, 2000); } }
   };
-  const stop = () => { if (stopped) return; stopped = true; unsubscribePlacement(); indicator.hide(); updateConnectionState({ status: 'disconnected', activity: undefined }); if (retry) clearTimeout(retry); socket?.close(); };
+  const stop = () => { if (stopped) return; stopped = true; updateLifecycle(); unsubscribePlacement(); indicator.hide(); updateConnectionState({ status: 'disconnected', activity: undefined }); if (retry) clearTimeout(retry); socket?.close(); };
   if (options.signal?.aborted) stop();
   else { options.signal?.addEventListener('abort', stop, { once: true }); void connect(); }
   return () => { options.signal?.removeEventListener('abort', stop); stop(); };
@@ -145,9 +180,9 @@ export function getClientConnectPort(): number | undefined {
 
 // 每个页面只维护当前设计器的连接。
 let stopCurrentClient: (() => void) | undefined;
-export function connectCurrentClient(port: number, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }): () => void {
+export function connectCurrentClient(port: number, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }, hooks?: AgentHooks): () => void {
   stopCurrentClient?.();
-  const stopConnection = connectClient({ port }, agent, ready, getGuide, getSnapshot, skillAgent);
+  const stopConnection = connectClient({ port }, agent, ready, getGuide, getSnapshot, skillAgent, hooks);
   const stop = () => {
     window.removeEventListener('pagehide', stop);
     stopConnection();
