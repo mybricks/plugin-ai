@@ -49,6 +49,8 @@ export interface ChatStartViewProps {
   placeholder?: string;
   /** 欢迎语标题文案 */
   welcomeTitle?: string;
+  /** 是否在有会话后展示消息列表，默认 true。 */
+  showMessageList?: boolean;
   /**
    * 附件前置处理器列表。详见 ChatPanelProps.attachProcessors。
    */
@@ -65,6 +67,7 @@ const ChatStartView = ({
   onUpload,
   placeholder,
   welcomeTitle = lang.chat.startTitle(),
+  showMessageList = true,
   attachProcessors,
   mentions = context.pluginParams.mentions ?? [],
   resolveSessionStageText,
@@ -111,7 +114,7 @@ const ChatStartView = ({
     ),
   }] : undefined;
 
-  const hasConversation = !empty || loading || chatAgent.messages.length > 0;
+  const hasConversation = showMessageList && (!empty || loading || chatAgent.messages.length > 0);
 
   return (
     <div
