@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useMemo, useState } from "react";
 import classNames from "classnames";
+import { message } from "antd";
 import markdownit from "markdown-it";
+import { InfoIcon } from "../../components/icons";
 import { TextShimmer } from "../../components/text-shimmer";
 import { AttachmentsList } from "../../components/attachments";
 import { ImagePreviewGroup } from "../../components/image-preview";
@@ -410,6 +412,48 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
       { message: lang.common.retry() }
     );
   };
+  const friendlyError = record.status === "error" && (record.error || record.errorCode)
+    ? toUserFriendlyError(record.error, record.errorCode)
+    : undefined;
+  const handleErrorDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const text = event.currentTarget.dataset.text;
+    if (!text) return;
+
+    const copyWithFallback = async (): Promise<boolean> => {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch {
+          // fallback to execCommand
+        }
+      }
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.left = "-9999px";
+      textarea.style.top = "0";
+      textarea.setAttribute("readonly", "");
+      document.body.appendChild(textarea);
+      textarea.select();
+      textarea.setSelectionRange(0, text.length);
+      let success = false;
+      try {
+        success = document.execCommand("copy");
+      } catch {
+        success = false;
+      }
+      document.body.removeChild(textarea);
+      return success;
+    };
+
+    void copyWithFallback().then((success) => {
+      if (success) {
+        message.success(lang.common.copied());
+      }
+    });
+  };
+  
   const handleRetryWithModel = (selection: Parameters<NonNullable<typeof modelSelector>["onSelect"]>[0]) => {
     modelSelector?.onSelect(selection);
     handleRetryTurn(selection);
@@ -542,10 +586,17 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
             )}
 
             {/* 错误 */}
-            {record.status === "error" && (record.error || record.errorCode) && toUserFriendlyError(record.error, record.errorCode) && (
-              <div className={css["ai-chat-error-code-block"]}>
-                <div className={css["ai-chat-error-content"]}>{toUserFriendlyError(record.error, record.errorCode)}</div>
-                {onRetry && (
+            {friendlyError && (
+              <div
+                className={css["ai-chat-error-info-code-block"]}
+              >
+                <div className={css["ai-chat-error-content"]} 
+                  data-text={friendlyError}
+                  onDoubleClick={handleErrorDoubleClick}
+                >
+                  <InfoIcon size={18} />
+                  应用生成暂需等待，请稍后再试。</div>
+                {/* {onRetry && (
                   <div className={css["ai-chat-error-actions"]}>
                     {(!record.errorCode || record.errorCode === "MODEL_ERROR") && modelSelector && modelSelector.models.length > 1 && (
                       <ModelSelector
@@ -570,7 +621,7 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
                       {lang.common.retry()}
                     </button>
                   </div>
-                )}
+                )} */}
               </div>
             )}
 

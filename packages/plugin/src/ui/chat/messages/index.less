@@ -566,6 +566,61 @@
   }
 }
 
+// 优化版本 -info背景色：
+.ai-chat-error-info-code-block {
+  border-radius: 6px;
+  background: rgba(214, 227, 255, 0.5);
+  border: 1px solid #cbdbfb;
+  padding: var(--chat-card-padding, 6px 8px);
+  font-size: var(--chat-font-size, 12px);
+  color: #333;
+  margin: 4px 0;
+  min-height: var(--chat-card-min-height, 28px);
+
+  .ai-chat-error-content {
+    max-height: 60px;
+    min-height: 28px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    user-select: none;
+    line-height: var(--chat-line-height, 20px);
+
+    &::-webkit-scrollbar { display: none; }
+    scrollbar-width: none;
+  }
+
+  .ai-chat-error-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: var(--chat-block-gap, 6px);
+  }
+
+  .retry-other-model-button,
+  .retry-button {
+    flex-shrink: 0;
+    padding: 0;
+    font-size: var(--chat-font-size-sm, 12px);
+    line-height: var(--chat-action-line-height, 20px);
+    color: #666666;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+
+    &:hover {
+      opacity: 0.75;
+    }
+  }
+}
+
 // ── 重试信息样式（显示在连接中左侧）
 .retry-info {
   font-size: var(--chat-font-size-sm, 12px);
