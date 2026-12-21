@@ -581,7 +581,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
           return (
             <>
               {/* toast 容器 portal 到 body：fixed 定位不受面板 transform 锚定影响 */}
-              {createPortal(<Toaster position="top-center" theme="light" richColors closeButton />, document.body)}
+              {createPortal(<Toaster position="top-center" theme="light" richColors />, document.body)}
               <ChatPanelList user={user} copilot={{ name }} mcpConnectors={mcpConnectors} />
             </>
           );
