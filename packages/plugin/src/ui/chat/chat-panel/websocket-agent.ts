@@ -878,6 +878,7 @@ export class WebSocketAgent {
           if (status === "RUNNING" || status === "DONE" || status === "FAILED") {
             this.teamStatus.set(member, status);
             this.refreshTeamStage();
+            console.log('[team_round_update]', event.data)
           }
         }
         return false;
@@ -889,6 +890,7 @@ export class WebSocketAgent {
           if (status === "RUNNING") this.teamStatus.set(member, "RUNNING");
           else this.teamStatus.delete(member);
           this.refreshTeamStage();
+          console.log('[team_member_state]', event.data)
         }
         return false;
       }
