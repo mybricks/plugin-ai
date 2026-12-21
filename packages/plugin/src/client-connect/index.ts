@@ -1,7 +1,8 @@
 import { createConnectionIndicator } from './indicator';
-import { resolveSkillMeta } from '../../../agent/src/code-agent/skills';
+import { resolveSkillMeta, type SkillFile } from '../../../agent/src/code-agent/skills';
+import { buildSubAgentPrompt, filterSubAgentTools } from '../../../agent/src/sub-agent/config';
 import { hasEmbeddedIndicator, subscribeIndicatorPlacement, updateConnectionState } from './connection-state';
-import type { AgentHooks, TurnRecord } from '../../../agent/src';
+import type { AgentHooks, SubAgentConfig, TurnRecord } from '../../../agent/src';
 
 export interface ClientConnectOptions {
   port: number;
@@ -9,8 +10,26 @@ export interface ClientConnectOptions {
 }
 
 type ClientTool = { name: string; description?: string; parameters?: unknown; validate?: (input: unknown, context?: any) => void; execute: (input: any, context?: any) => Promise<any> };
-type ToolAgent = { initializePlugins?: () => Promise<unknown>; getTools?: () => ClientTool[]; getToolDefinitions?: () => Promise<Array<{ name: string; description?: string; inputSchema?: unknown }>>; callTool?: (name: string, input: unknown) => Promise<unknown>; getResources?: () => Promise<Array<{ name: string; path: string; text: string }>>; _getPluginResources?: () => { skills: any[] } };
+type ClientToolDefinition = { name: string; description?: string; inputSchema?: unknown };
+type ScopedTool = ClientToolDefinition & { privateTool?: ClientTool };
+type ToolAgent = { locale?: string; initializePlugins?: () => Promise<unknown>; getTools?: () => ClientTool[]; getToolDefinitions?: () => Promise<ClientToolDefinition[]>; callTool?: (name: string, input: unknown) => Promise<unknown>; getResources?: () => Promise<Array<{ name: string; path: string; text: string }>>; _getPluginResources?: () => { skills: SkillFile[]; subAgents?: SubAgentConfig[] } };
 const excluded = (name: string) => name === 'init-project' || name === 'ask_questions' || /sub[-_]?agent/i.test(name) || name.startsWith('__');
+const READ_SUB_AGENT_PROMPT = 'read-sub-agent-prompt';
+const promptUsage = '获取子Agent 提示词，请直接使用提示词，防止重复打开连接器，不建议真的启动子 Agent 来使用。';
+
+function formatSubAgentTools(tools: ScopedTool[]): string {
+  if (!tools.length) return '';
+  const definitions = tools.map(({ name, description, inputSchema }) => ({
+    name, description, inputSchema: inputSchema ?? { type: 'object', properties: {} },
+  }));
+  return [
+    '## 可用工具',
+    '使用当前连接向 `BASE_URL/client/call` 发送 POST 请求，`Content-Type` 为 `application/json`。使用下列工具的原名，并按对应的 `inputSchema` 填写 `arguments`。',
+    '```json', '{"name":"工具名","arguments":{}}', '```',
+    '工具定义',
+    '```json', JSON.stringify(definitions, null, 2), '```',
+  ].join('\n');
+}
 
 /** Independent transport for exposing the current designer's tools. */
 export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }, hooks?: AgentHooks): () => void {
@@ -18,7 +37,9 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  let tools: Array<{ name: string; description?: string; inputSchema?: unknown }> = [];
+  let tools: ClientToolDefinition[] = [];
+  const subAgentPrompts = new Map<string, { config: SubAgentConfig; tools: ScopedTool[] }>();
+  const registeredPrivateTools = new Map<string, ScopedTool>();
   let queue = Promise.resolve();
   let activeSaves = 0;
   let finishSaving: (() => void) | undefined;
@@ -58,7 +79,55 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
   updateConnectionState({ enabled: true, status: 'connecting', clientName: undefined, activity: undefined });
   const refreshTools = async () => {
     tools = (agent.getToolDefinitions ? await agent.getToolDefinitions() : (agent.getTools?.() ?? []).map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters }))).filter(tool => !excluded(tool.name));
+    const resources = agent._getPluginResources?.();
+    subAgentPrompts.clear();
+    registeredPrivateTools.clear();
+    const ambiguousNames = new Set<string>();
+    for (const config of resources?.subAgents ?? []) {
+      const privateTools = (config.tools ?? []).map(tool => ({
+        name: tool.name, description: tool.description, inputSchema: tool.parameters, privateTool: tool,
+      }));
+      const scopedTools = new Map<string, ScopedTool>();
+      for (const tool of filterSubAgentTools<ScopedTool>([...tools, ...privateTools], config)) {
+        if (!excluded(tool.name) && !scopedTools.has(tool.name)) scopedTools.set(tool.name, tool);
+      }
+      subAgentPrompts.set(config.name, { config, tools: [...scopedTools.values()] });
+    }
+    for (const prompt of subAgentPrompts.values()) {
+      for (const tool of prompt.tools) {
+        if (!tool.privateTool) continue;
+        const registered = registeredPrivateTools.get(tool.name);
+        if (registered && registered.privateTool !== tool.privateTool) ambiguousNames.add(tool.name);
+        registeredPrivateTools.set(tool.name, tool);
+      }
+    }
+    for (const name of ambiguousNames) registeredPrivateTools.delete(name);
+    for (const { name, description, inputSchema } of registeredPrivateTools.values()) {
+      tools.push({ name, description, inputSchema });
+    }
+    if (subAgentPrompts.size) {
+      tools.push({
+        name: READ_SUB_AGENT_PROMPT,
+        description: [promptUsage, '可用提示词及使用场景',
+          ...[...subAgentPrompts.values()].map(({ config }) => `- ${config.name}：${config.description}`),
+        ].join('\n'),
+        inputSchema: {
+          type: 'object',
+          properties: { name: { type: 'string', enum: [...subAgentPrompts.keys()] } },
+          required: ['name'],
+          additionalProperties: false,
+        },
+      });
+    }
     return tools;
+  };
+  const executeTool = async (name: string, input: unknown, callId: string, privateTool?: ClientTool) => {
+    if (!privateTool && agent.callTool) return agent.callTool(name, input);
+    const tool = privateTool ?? agent.getTools?.().find(tool => tool.name === name);
+    if (!tool || excluded(tool.name)) throw new Error('工具不可用');
+    const execution = { turnId: callId, callId, iterations: [], getUserMessage: () => ({ message: '' }), getAgent: () => agent, mode: 'build', getMode: () => 'build', setMode: () => {}, signal: new AbortController().signal, emitProgress: () => {} };
+    tool.validate?.(input, execution);
+    return tool.execute(input, execution);
   };
   const getSkills = async () => {
     const raw = agent._getPluginResources?.().skills;
@@ -129,13 +198,17 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
             }
             else if (message.type === 'call') {
               if (!tools.some(tool => tool.name === message.name)) throw new Error('工具不可用');
-              if (agent.callTool) result = await agent.callTool(message.name, message.arguments ?? {});
+              if (message.name === READ_SUB_AGENT_PROMPT) {
+                const prompt = subAgentPrompts.get(message.arguments?.name);
+                if (!prompt) throw new Error('提示词不可用，请从工具列出的名称中选择');
+                const skills = agent._getPluginResources?.().skills ?? [];
+                const text = buildSubAgentPrompt(prompt.config, skills, agent.locale) || prompt.config.description;
+                const availableTools = prompt.tools.filter(tool => !tool.privateTool || registeredPrivateTools.has(tool.name));
+                result = [promptUsage, text, formatSubAgentTools(availableTools)].filter(Boolean).join('\n\n');
+              }
               else {
-                const tool = agent.getTools?.().find(tool => tool.name === message.name);
-                if (!tool || excluded(tool.name)) throw new Error('工具不可用');
-                const execution = { turnId: message.id, callId: message.id, iterations: [], getUserMessage: () => ({ message: '' }), getAgent: () => agent, mode: 'build', getMode: () => 'build', setMode: () => {}, signal: new AbortController().signal, emitProgress: () => {} };
-                tool.validate?.(message.arguments ?? {}, execution);
-                result = await tool.execute(message.arguments ?? {}, execution);
+                const privateTool = registeredPrivateTools.get(message.name)?.privateTool;
+                result = await executeTool(message.name, message.arguments ?? {}, message.id, privateTool);
               }
             } else return;
             if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'result', id: message.id, result }));

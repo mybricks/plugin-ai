@@ -19,25 +19,29 @@ export function resolveSubAgentConfig(
   config: SubAgentConfig,
   skills: SkillFile[] = [],
 ): ResolvedSubAgentConfig {
-  const available = [...parent.getTools(), ...(config.tools ?? [])];
+  const tools = filterSubAgentTools([...parent.getTools(), ...(config.tools ?? [])], config);
+  return { tools, system: buildSubAgentPrompt(config, skills, parent.locale), aiRole: config.aiRole };
+}
+
+export function filterSubAgentTools<T extends { name: string }>(available: T[], config: SubAgentConfig): T[] {
   const denied = new Set([CALL_SUB_AGENT_TOOL_NAME, ...(config.disallowedTools ?? [])]);
-  const tools = available.filter((tool) => {
+  return available.filter((tool) => {
     if (denied.has(tool.name)) return false;
     if (config.allowedTools !== undefined && !config.allowedTools.includes(tool.name)) return false;
     return true;
   });
+}
 
+export function buildSubAgentPrompt(config: SubAgentConfig, skills: SkillFile[], locale?: string): string {
   const skillContents = (config.skills ?? []).flatMap((name) => {
     const skill = skills.find((item) => item.name === name);
     const mainSkillMd = skill?.files.find((file) => file.path === "SKILL.md");
-    return skill && mainSkillMd ? [`<skill name="${name}">\n${resolveLocalizedSkill(skill, parent.locale).content}\n</skill>`] : [];
+    return skill && mainSkillMd ? [`<skill name="${name}">\n${resolveLocalizedSkill(skill, locale).content}\n</skill>`] : [];
   });
   const skillSection = skillContents.length
     ? `以下是预加载的 Skills，请直接遵照执行，无需再调用 use_skill 工具：\n\n${skillContents.join("\n\n")}`
     : "";
-  const system = [config.system ?? "", skillSection].filter(Boolean).join("\n\n");
-
-  return { tools, system, aiRole: config.aiRole };
+  return [config.system ?? "", skillSection].filter(Boolean).join("\n\n");
 }
 
 /**
