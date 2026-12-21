@@ -11,6 +11,7 @@ import type { ActivePlanFile } from "../../../../../agent/src/mode-manager";
 import { SenderActivePlanCard, usePlanState } from "../../components/plan";
 import { ensureFocusComId } from "../../../utils/ensure-ai-panel-open";
 import { usePluginDisabled } from "../../../utils/use-plugin-disabled";
+import { createDomChip, isSameDefaultDomFocus, matchDefaultDomFocusContent } from "../../../utils/dom-info";
 import { lang } from "../../../i18n";
 import { isHttpAgent } from "../chat-panel/remote/http-agent";
 import { useAgent, type ChatAgent } from "../chat-panel/use-agent";
@@ -115,6 +116,42 @@ const ChatStartView = ({
   }] : undefined;
 
   const hasConversation = showMessageList && (!empty || loading || chatAgent.messages.length > 0);
+
+  useEffect(() => {
+    if (hasConversation || !comId) return;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const syncFocus = (focus?: AiServiceFocusParams) => {
+      if (timer) clearTimeout(timer);
+      const focusId = focus?.comId ?? focus?.pageId;
+      if (focus && (!focusId || context.resolveAgentKey(focusId) !== context.resolveAgentKey(comId))) {
+        return;
+      }
+      timer = setTimeout(() => {
+        const sender = senderRef.current;
+        if (!sender?.canSyncFocusContent()) return;
+        const input = sender.getInput();
+        if (input.message.trim() && !matchDefaultDomFocusContent(input)) return;
+        if (!focus?.focusArea?.ele) {
+          sender.clearFocusContent();
+          return;
+        }
+        if (isSameDefaultDomFocus(input, focus)) return;
+        const chip = createDomChip(focus);
+        sender.replaceFocusContent({
+          message: lang.chat.focusReference(`[[chip:${chip.id}]]`),
+          meta: { chips: [chip] },
+        });
+      }, 120);
+    };
+
+    syncFocus(context.currentFocus);
+    const unsubscribe = context.events.on("focus", syncFocus);
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [comId, hasConversation, chatAgent.isDisabled, contextDisabled, historyBlocked]);
 
   return (
     <div

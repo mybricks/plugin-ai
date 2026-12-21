@@ -6,7 +6,7 @@ import { ChatPanel } from "../chat-panel";
 import type { ChatPanelProps, ChatPanelRef } from "../chat-panel";
 import type { SendToAgentParams } from "../../../sandbox";
 import type { ChatChipInstance } from "../../../../../agent/src";
-import { createDomChip, DOM_CHIP_TYPE, matchDefaultDomFocusContent } from "../../../utils/dom-info";
+import { createDomChip, DOM_CHIP_TYPE, isSameDefaultDomFocus, matchDefaultDomFocusContent } from "../../../utils/dom-info";
 import { useAIPanelReady } from "../../../utils/ensure-ai-panel-open";
 import { usePluginDisabled } from "../../../utils/use-plugin-disabled";
 import css from "../chat-panel/index.less";
@@ -133,6 +133,7 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
       }
 
       if (canReplace) {
+        if (input && isSameDefaultDomFocus(input, focus)) return;
         const chip = createDomChip(focus);
         panel.replaceFocusContent({
           message: lang.chat.focusReference(`[[chip:${chip.id}]]`),

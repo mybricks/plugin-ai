@@ -87,6 +87,15 @@ export function matchDefaultDomFocusContent(input: { message: string; chips: Cha
   return chip?.type === DOM_CHIP_TYPE;
 }
 
+export function isSameDefaultDomFocus(input: { message: string; chips: ChatChipInstance[] }, focus: AiServiceFocusParams): boolean {
+  if (!matchDefaultDomFocusContent(input)) return false;
+  const chip = input.chips.find((item) => input.message.includes(`[[chip:${item.id}]]`));
+  return chip?.data?.ele === focus.focusArea?.ele &&
+    chip?.data?.comId === focus.comId &&
+    chip?.data?.type === focus.type &&
+    chip?.label === (focus.focusArea?.title ?? focus.title ?? lang.chat.focusElement());
+}
+
 function shouldSkipDomSummaryChildren(node: Element): boolean {
   return DOM_SUMMARY_SKIP_CHILDREN_TAGS.has(node.tagName.toLowerCase());
 }

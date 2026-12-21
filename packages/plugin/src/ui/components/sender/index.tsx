@@ -538,7 +538,7 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
     }
 
     // 记录当前是否已聚焦，后续仅在已聚焦时才更新光标，避免隐式 focus
-    const isEditorFocused = document.activeElement === editor;
+    const isEditorFocused = (editor.getRootNode() as Document | ShadowRoot).activeElement === editor;
 
     // 若 editor 当前为空（只有 <br> 占位），先清掉，防止插入后产生多余换行
     if (!editor.textContent?.trim() && !editor.querySelector('[data-chip-id]')) {
