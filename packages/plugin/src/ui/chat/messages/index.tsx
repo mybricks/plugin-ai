@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useMemo, useState } from "react";
 import classNames from "classnames";
-import { message } from "antd";
+import { toast } from "sonner";
 import markdownit from "markdown-it";
 import { InfoIcon } from "../../components/icons";
 import { TextShimmer } from "../../components/text-shimmer";
@@ -449,7 +449,7 @@ const MessageBubble = React.memo(function MessageBubble({ record, showUserMessag
 
     void copyWithFallback().then((success) => {
       if (success) {
-        message.success(lang.common.copied());
+        toast.success(lang.common.copied());
       }
     });
   };
