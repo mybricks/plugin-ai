@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useImperativeHandle, forwardRef, useCallback, useMemo } from "react"
 import classNames from "classnames";
-import { message } from "antd";
+import { toast } from "sonner";
 import { Loading, Plus, Send } from "../icons";
 import { Popup } from "../popup";
 import { AttachmentsList } from "../attachments";
@@ -995,8 +995,8 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
       );
       try {
         const result = sandbox
-          ? await processFileInSandbox(file, sandbox)
-          : await processFileDefault(file);
+          ? await processFileInSandbox(file, sandbox, message)
+          : await processFileDefault(file, message);
         const chipData = toFileChipData(file, result);
         if (chipData === null) {
           return null;
@@ -1008,7 +1008,7 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
         });
       } catch (err) {
         console.error("[@mybricks/plugin-ai - 处理文件失败]", err);
-        message.error(lang.sender.fileProcessFailed(file.name));
+        toast.error(lang.sender.fileProcessFailed(file.name));
         return null;
       }
     }
@@ -1384,7 +1384,7 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
         syncInputContent();
       } catch (err) {
         console.error("[@mybricks/plugin-ai - 读取文件失败]", err);
-        message.error(lang.sender.fileReadFailed(rawFile.name));
+        toast.error(lang.sender.fileReadFailed(rawFile.name));
         const wrapper = chipWrapperMapRef.current.get(id);
         if (wrapper) {
           unmountChipContainer(wrapper);
@@ -1419,11 +1419,11 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
     }
 
     if (invalidFiles.length > 0 && validFiles.length === 0) {
-      message.info(lang.sender.uploadUnsupportedImage(SUPPORTED_IMAGE_LABEL));
+      toast.info(lang.sender.uploadUnsupportedImage(SUPPORTED_IMAGE_LABEL));
       return;
     }
     if (invalidFiles.length > 0) {
-      message.info(lang.sender.skippedUnsupportedFiles(invalidFiles.length, SUPPORTED_IMAGE_LABEL));
+      toast.info(lang.sender.skippedUnsupportedFiles(invalidFiles.length, SUPPORTED_IMAGE_LABEL));
     }
 
     if (validFiles.length === 0) return;
@@ -1431,12 +1431,12 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
     // Step 2：数量上限截断（图片 + 文件合计）
     const slots = 5 - attachments.length;
     if (slots <= 0) {
-      message.info(lang.sender.attachmentLimitReached());
+      toast.info(lang.sender.attachmentLimitReached());
       return;
     }
     const toUpload = validFiles.slice(0, slots);
     if (validFiles.length > slots) {
-      message.info(lang.sender.extraImagesSkipped(slots, validFiles.length - slots));
+      toast.info(lang.sender.extraImagesSkipped(slots, validFiles.length - slots));
     }
 
     // Step 3：逐个校验并上传（图片/附件分开校验大小；尺寸校验仅图片）
@@ -1445,9 +1445,9 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
       const maxBytes = isImage ? MAX_IMAGE_SIZE_BYTES : MAX_ATTACHMENT_SIZE_BYTES;
       if (file.size > maxBytes) {
         if (isImage) {
-          message.info(lang.sender.imageTooLarge(file.name, (file.size / 1024 / 1024).toFixed(2), MAX_IMAGE_SIZE_MB));
+          toast.info(lang.sender.imageTooLarge(file.name, (file.size / 1024 / 1024).toFixed(2), MAX_IMAGE_SIZE_MB));
         } else {
-          message.info(lang.sender.fileTooLarge(file.name, `${MAX_ATTACHMENT_SIZE_MB}MB`));
+          toast.info(lang.sender.fileTooLarge(file.name, `${MAX_ATTACHMENT_SIZE_MB}MB`));
         }
         continue;
       }
@@ -1456,12 +1456,12 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
         try {
           const { width, height } = await getImageSize(file);
           if (width > 8000 || height > 8000) {
-            message.info(lang.sender.imageTooLargeDimensions(file.name, width, height));
+            toast.info(lang.sender.imageTooLargeDimensions(file.name, width, height));
             continue;
           }
         } catch (event) {
           console.error("[@mybricks/plugin-ai - 读取图片尺寸失败]", event);
-          message.error(lang.sender.imageDimensionsReadFailed(file.name));
+          toast.error(lang.sender.imageDimensionsReadFailed(file.name));
           continue;
         }
       }
@@ -1516,7 +1516,7 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
           URL.revokeObjectURL(localUrl);
           setAttachments((prev) => prev.filter((a) => a !== placeholder));
           console.error("[@mybricks/plugin-ai - 图片上传CDN失败]", event);
-          message.error(lang.sender.imageUploadFailed());
+          toast.error(lang.sender.imageUploadFailed());
         })
         .finally(() => {
           setUploading(false);
@@ -1548,7 +1548,7 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
         })
         .catch((event) => {
           console.error("[@mybricks/plugin-ai - 上传附件失败]", event);
-          message.error("[@mybricks/plugin-ai - 上传附件失败]");
+          toast.error("[@mybricks/plugin-ai - 上传附件失败]");
         })
     }
   };

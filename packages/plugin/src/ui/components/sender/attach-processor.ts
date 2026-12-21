@@ -5,7 +5,7 @@
 //   processFileDefault     — 默认文件处理（Agent 环境，400K 截断 / 800K 拒绝）
 //   processFileInSandbox   — 沙箱文件处理（CodeAgent 环境，普通小文件内联，指定扩展名/大文件写 .tmp 引用）
 
-import { message as antdMessage } from "antd";
+import { toast } from "sonner";
 import type { AttachProcessor, LinkAttachment, FileContent, FileReference } from "../../../content-limits";
 import { FILE_CHIP_TRUNCATE_BYTES, FILE_CHIP_REJECT_BYTES } from "../../../content-limits";
 import { cleanMhtml } from "../../../utils/clean-mhtml";
@@ -34,7 +34,7 @@ export async function applyFileProcessors(
     return await proc.process(file);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    antdMessage.error(lang.sender.fileProcessorFailed(file.name, msg));
+    toast.error(lang.sender.fileProcessorFailed(file.name, msg));
     return null;
   }
 }
@@ -58,7 +58,7 @@ export async function applyLinkProcessors(
     return await proc.process(link);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    antdMessage.error(lang.sender.linkProcessorFailed(link.url, msg));
+    toast.error(lang.sender.linkProcessorFailed(link.url, msg));
     return null;
   }
 }
@@ -132,7 +132,7 @@ async function writeFileReference(file: File, sandbox: Sandbox): Promise<FileRef
       text: `[${file.name}](${fsPath})`,
     };
   } catch (err) {
-    antdMessage.error(lang.sender.sandboxWriteFailed(err instanceof Error ? err.message : String(err)));
+    toast.error(lang.sender.sandboxWriteFailed(err instanceof Error ? err.message : String(err)));
     return null;
   }
 }
@@ -181,7 +181,7 @@ export async function processFileDefault(
   // MHTML 原始大小不代表最终文本大小，因此使用独立限制，不走普通文件阈值。
   if (isMhtml(file.name)) {
     if (file.size > MHTML_REJECT_BYTES) {
-      antdMessage.info(lang.sender.fileTooLarge(file.name, `${Math.round(MHTML_REJECT_BYTES / 1024 / 1024)} MB`));
+      toast.info(lang.sender.fileTooLarge(file.name, `${Math.round(MHTML_REJECT_BYTES / 1024 / 1024)} MB`));
       return null;
     }
     const { content, truncated } = await processMhtmlFile(file);
@@ -195,7 +195,7 @@ export async function processFileDefault(
   }
 
   if (file.size > FILE_CHIP_REJECT_BYTES) {
-    antdMessage.info(lang.sender.fileTooLarge(file.name, `${Math.round(FILE_CHIP_REJECT_BYTES / 1024)} KB`));
+    toast.info(lang.sender.fileTooLarge(file.name, `${Math.round(FILE_CHIP_REJECT_BYTES / 1024)} KB`));
     return null;
   }
 
@@ -235,7 +235,7 @@ export async function processFileInSandbox(
   // MHTML 原始大小不代表最终文本大小，因此使用独立限制，不走普通文件阈值。
   if (isMhtml(file.name)) {
     if (file.size > MHTML_REJECT_BYTES) {
-      antdMessage.info(lang.sender.fileTooLarge(file.name, `${Math.round(MHTML_REJECT_BYTES / 1024 / 1024)} MB`));
+      toast.info(lang.sender.fileTooLarge(file.name, `${Math.round(MHTML_REJECT_BYTES / 1024 / 1024)} MB`));
       return null;
     }
     const { content, truncated } = await processMhtmlFile(file);

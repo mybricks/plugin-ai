@@ -19,6 +19,9 @@ import { setupSandbox } from "./sandbox";
 import { chipRegistry } from "./sandbox/setup";
 import type { AgentRuntimeConfig, RemoteAgentConfig, Designer, Hooks, RegistSandBoxConfig, PluginGetUserContextMessage, ProjectContext, SendToAgentParams } from "./sandbox";
 import { ChatPanelList } from "./ui/chat/chat-panel-list";
+import { createPortal } from "react-dom";
+import { Toaster } from "sonner";
+import "./ui/coding-plugin.css";
 import { ComChatFocusView } from "./ui/chat/chat-focus-view";
 import { ensureAIPanelOpen, ensureFocusComId } from "./utils/ensure-ai-panel-open";
 import { createDomChip } from "./utils/dom-info";
@@ -56,6 +59,8 @@ export type { AttachProcessor, FileContent, FileReference, LinkAttachment } from
 // ProviderConfig / ModelConfig 已由 request 包导出，此处仅导出 plugin 专属类型
 export type { SettingValue } from "./ui/setting";
 export { ChatPanel } from "./ui/chat";
+export { Tooltip } from "./ui/components/shadcn/tooltip";
+
 export { HttpAgent, WebSocketAgent } from "./ui/chat";
 export type {
   BrowserToolRequest,
@@ -573,7 +578,13 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
 
       aiView: {
         render(_api: AiViewApi) {
-          return <ChatPanelList user={user} copilot={{ name }} mcpConnectors={mcpConnectors} />;
+          return (
+            <>
+              {/* toast 容器 portal 到 body：fixed 定位不受面板 transform 锚定影响 */}
+              {createPortal(<Toaster position="top-center" theme="light" richColors closeButton />, document.body)}
+              <ChatPanelList user={user} copilot={{ name }} mcpConnectors={mcpConnectors} />
+            </>
+          );
         },
         display() {
           context.events.emit("aiViewDisplay", true);

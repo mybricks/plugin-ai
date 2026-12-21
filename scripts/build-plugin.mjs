@@ -7,6 +7,8 @@ import json from '@rollup/plugin-json';
 import replace from '@rollup/plugin-replace';
 import babel from '@rollup/plugin-babel';
 import postcss from 'rollup-plugin-postcss';
+import tailwindcss from 'tailwindcss';
+import autoprefixer from 'autoprefixer';
 import terser from '@rollup/plugin-terser';
 import { rollup } from 'rollup';
 import { rmSync, readFileSync } from 'fs';
@@ -40,6 +42,8 @@ const babelPlugin = babel({
 });
 
 const postcssPlugin = postcss({
+  // 插件自治 Tailwind（preflight 关 / wx- 前缀，见 tailwind.config.js）
+  plugins: [tailwindcss, autoprefixer],
   extract: false,
   inject: true,
   modules: true,
@@ -62,8 +66,8 @@ const external = [
   'react',
   'react/jsx-runtime',
   'react-dom',
-  'antd',
-  '@ant-design/icons',
+  // antd/icons 不再 external：v5 ESM 打进插件产物（tree-shaking 按需子集），
+  // 插件自带 UI 库——不依赖引擎侧任何 antd 注册（构建插件自治准则）
 ];
 
 const sharedPlugins = [

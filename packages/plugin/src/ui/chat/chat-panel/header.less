@@ -7,21 +7,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--chat-header-padding, 0 60px 0 13px);
-  border-bottom: 1px solid var(--mybricks-border-color-main, #E6E6E6);
+  padding: var(--chat-header-padding, 0 13px);
   background: var(--mybricks-bg-color-main, #FFF);
   gap: var(--chat-block-gap, 6px);
 
-  .title {
-    font-weight: 700;
-    font-size: var(--chat-font-size, 12px);
-    color: var(--mybricks-text-color-main, #333);
-    line-height: var(--chat-title-line-height, 18px);
-    cursor: default;
-  }
-
   .left {
     display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .title {
+    font-weight: 500;
+    font-size: 14px;
+    color: var(--mybricks-text-color-main, #1f2329);
+    line-height: 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: default;
   }
 
   .right {
@@ -33,6 +38,32 @@
     align-items: center;
     flex-shrink: 0;
     gap: 2px;
+
+    // 宿主经 renderActions 注入的原生 button：与 .action 同款外观（色板单源，跟宿主主题变量走）
+    > button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      cursor: pointer;
+      color: var(--mybricks-text-color-secondary, #4e5969);
+      transition: background-color 0.15s, color 0.15s;
+
+      &:hover {
+        color: var(--mybricks-text-color-main, #1f2329);
+        background: var(--mybricks-bg-color-hover, #f2f3f5);
+      }
+
+      svg {
+        width: 16px;
+        height: 16px;
+      }
+    }
   }
 
   .action {
@@ -40,12 +71,15 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    color: var(--mybricks-text-color-main, #333);
-    width: 20px;
-    height: 20px;
+    color: var(--mybricks-text-color-secondary, #4e5969);
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    transition: background-color 0.15s, color 0.15s;
 
     &:hover {
-      color: var(--mybricks-color-primary, #FA6400);
+      color: var(--mybricks-text-color-main, #1f2329);
+      background: var(--mybricks-bg-color-hover, #f2f3f5);
     }
 
     &.disabled {
@@ -54,21 +88,13 @@
 
       &:hover {
         color: var(--mybricks-text-color-disabled, rgba(0, 0, 0, 0.25));
+        background: none;
       }
     }
 
     svg {
-      width: 12px;
-      height: 12px;
-    }
-
-    &.export {
-      margin-top: 1.5px;
-
-      svg {
-        width: 14px;
-        height: 14px;
-      }
+      width: 16px;
+      height: 16px;
     }
   }
 }

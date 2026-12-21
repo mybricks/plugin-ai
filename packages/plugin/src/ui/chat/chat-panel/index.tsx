@@ -337,7 +337,7 @@ const ChatPanel = forwardRef<ChatPanelRef, ChatPanelProps>(({
   const headerNode = typeof header === "function"
     ? header()
     : header
-      ? <Header title={title} onClear={chatAgent.clear} onExport={chatAgent.exportHistory} disabled={isDisabled} renderExtra={() => headerExtraNode} />
+      ? <Header title={title} onClear={chatAgent.clear} onExport={chatAgent.exportHistory} disabled={isDisabled} renderActions={() => headerExtraNode} />
       : null;
 
   const todoComponent = chatAgent.todoArea;

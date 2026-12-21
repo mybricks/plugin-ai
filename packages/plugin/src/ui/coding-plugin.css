@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 插件自治设计令牌（coding-plugin 前缀体系，向 antd 主题色靠） */
+:root {
+  --coding-plugin-radius: 6px;
+  --coding-plugin-border: #d9d9d9;
+  --coding-plugin-bg: #ffffff;
+  --coding-plugin-fg: rgba(0, 0, 0, 0.88);
+  --coding-plugin-primary: #1677ff;
+  --coding-plugin-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
