@@ -193,7 +193,7 @@ export const PendingQueue = ({
               )}
             </div>
             <div className={css.pendingQueueActions}>
-              {onSendNow && (
+              {/* {onSendNow && (
                 <button
                   className={css.pendingQueueSend}
                   onClick={(e) => {
@@ -205,7 +205,7 @@ export const PendingQueue = ({
                 >
                   <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path d="M86 896L981 512 86 128l-1 299 640 85-640 85z" /></svg>
                 </button>
-              )}
+              )} */}
               {onEdit && (
                 <button
                   className={css.pendingQueueEdit}
