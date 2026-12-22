@@ -8,7 +8,6 @@ import { Sender, type SenderProps, type SenderRef } from "../../components/sende
 import { isHttpAgent } from "../chat-panel/remote/http-agent";
 import { useAgent, type ChatAgent } from "../chat-panel/use-agent";
 import { LoadingView } from "../chat-start-view";
-import { useCanvasFocus } from "./use-canvas-focus";
 import css from "./index.less";
 
 export interface CanvasStartViewProps extends Pick<SenderProps,
@@ -49,8 +48,47 @@ export function CanvasStartView({
     }
   };
 
+  const canvasRef = useRef<HTMLDivElement>(null);
   const senderRef = useRef<SenderRef>(null);
-  useCanvasFocus(senderRef, comId, agent, disabled);
+  const focusedCanvas = useRef<string>();
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || chatAgent.isDisabled || waiting || focusedCanvas.current === comId) return;
+
+    let visible = false;
+    let frame: number | undefined;
+    const scheduleFocus = () => {
+      if (!visible || frame !== undefined || focusedCanvas.current === comId) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const sender = senderRef.current;
+        if (!visible || !sender?.canAppendInput() || getComputedStyle(canvas).visibility !== "visible") return;
+        sender.focus();
+        const root = canvas.getRootNode() as Document | ShadowRoot;
+        if (canvas.contains(root.activeElement)) {
+          focusedCanvas.current = comId;
+          observer?.disconnect();
+        }
+      });
+    };
+    const observer = typeof IntersectionObserver === "function"
+      ? new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        scheduleFocus();
+      })
+      : undefined;
+    if (observer) {
+      observer.observe(canvas);
+    } else {
+      visible = true;
+      scheduleFocus();
+    }
+
+    return () => {
+      observer?.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [comId, chatAgent.isDisabled, waiting]);
 
   const mentionProviders = React.useMemo(() => mentions ?? [
     ...(context.pluginParams.mentions ?? []),
@@ -61,7 +99,7 @@ export function CanvasStartView({
   }, [mentionProviders]);
 
   return (
-    <div className={css.canvas} data-zone-ignore={1} aria-disabled={disabled}>
+    <div ref={canvasRef} className={css.canvas} data-zone-ignore={1} aria-disabled={disabled}>
       {waiting && (
         <div role="status">
           <LoadingView tip={submission === "sending" ? lang.chat.preparing() : loadingTip} />
