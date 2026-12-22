@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { LoadingView, type LoadingViewProps } from "../chat/chat-start-view";
 import { ChatStartView, type ChatStartViewProps, ComChatStartView, type ComChatStartViewProps } from "../chat/chat-start-view";
+import { CanvasStartView, type CanvasStartViewProps } from "../chat/canvas-start-view";
 import { PrdRender, type PrdRenderProps } from "./prd-render";
 import { ReviewRender, type ReviewRenderProps } from "./review-render";
 
@@ -64,6 +65,11 @@ export const ChatStartViewWithStyles = withShadowStyles<ChatStartViewProps>(
 
 export const ComChatStartViewWithStyles = withShadowStyles<ComChatStartViewProps>(
   ComChatStartView,
+  "__pluginAiStartViewStyleInjected__"
+);
+
+export const CanvasStartViewWithStyles = withShadowStyles<CanvasStartViewProps>(
+  CanvasStartView,
   "__pluginAiStartViewStyleInjected__"
 );
 

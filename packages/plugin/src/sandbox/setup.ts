@@ -12,10 +12,10 @@ import type { Tool, CodeAgentPluginInput, History, TurnSender, SkillFile, Unifie
 import type { PromptSections } from "../../../kit/src";
 import type { RequestAsStreamFn } from "../../../request/src";
 import type { Designer, RegistSandBoxConfig, SandboxChipConfig, SandboxChipsConfig } from "./types";
-import { LoadingView, type ComChatStartViewProps, type LoadingViewProps } from "../ui/chat";
+import { LoadingView, type ComChatStartViewProps, type CanvasStartViewProps, type LoadingViewProps } from "../ui/chat";
 import type { PrdRenderProps } from "../ui/renders/prd-render";
 import type { ReviewRenderProps } from "../ui/renders/review-render";
-import { LoadingViewWithStyles, ComChatStartViewWithStyles, PrdRenderWithStyles, ReviewRenderWithStyles } from "../ui/renders/register";
+import { LoadingViewWithStyles, ComChatStartViewWithStyles, CanvasStartViewWithStyles, PrdRenderWithStyles, ReviewRenderWithStyles } from "../ui/renders/register";
 import { context } from "../context";
 import { lang } from "../i18n";
 import { ensureAIPanelOpen, ensureFocusComId } from "../utils/ensure-ai-panel-open";
@@ -91,6 +91,10 @@ export type SenderOptions = Pick<
   "mode" | "providerId" | "modelId"
 >;
 
+type StartViewRenderProps =
+  | (ComChatStartViewProps & { type?: "chat" })
+  | (CanvasStartViewProps & { type: "canvas" });
+
 export interface SandboxHelpers {
   /** 获取当前 Agent 的文件视图；远端操作返回独立的冲突基线。 */
   getAgentSandbox: (comId: string) => Promise<AgentSandbox>;
@@ -104,7 +108,7 @@ export interface SandboxHelpers {
   /**
    * 向当前 focus 的 Agent 发送消息（供 sandbox 组件运行时调用）。
    */
-  sendToAgent: (comId: string, params: SendToAgentParams, options?: { openPanel?: boolean }) => void;
+  sendToAgent: (comId: string, params: SendToAgentParams, options?: { openPanel?: boolean }) => Promise<void> | void;
   /** 打开指定组件的 AI 面板。 */
   ensureAIPanelOpen: (comId: string) => Promise<void>;
   /**
@@ -124,7 +128,7 @@ export interface SandboxHelpers {
    * 渲染工具方法。
    */
   renders: {
-    renderStartView: (props: ComChatStartViewProps) => React.ReactElement;
+    renderStartView: (props: StartViewRenderProps) => React.ReactElement;
     renderPrdView: (props?: PrdRenderProps) => React.ReactElement;
     renderReviewView: (props?: ReviewRenderProps) => React.ReactElement;
     renderLoadingView: (props: LoadingViewProps) => React.ReactElement;
@@ -403,7 +407,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
         // `ensureAIPanelOpen` 会产生 UI 副作用，必须在权限校验通过后调用。
         if (context.aiQueue.blockIfDisabled(agent)) return;
         const ready = options?.openPanel === false ? Promise.resolve() : ensureAIPanelOpen(comId);
-        ready.then(() => {
+        return ready.then(() => {
           context.aiQueue.send(
             agent,
             async () => {
@@ -431,8 +435,10 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
         });
       },
       renders: {
-        renderStartView: (props: ComChatStartViewProps): React.ReactElement =>
-          React.createElement(ComChatStartViewWithStyles, props),
+        renderStartView: (props: StartViewRenderProps): React.ReactElement =>
+          props.type === "canvas"
+            ? React.createElement(CanvasStartViewWithStyles, props)
+            : React.createElement(ComChatStartViewWithStyles, props),
         renderPrdView: (props?: PrdRenderProps): React.ReactElement =>
           React.createElement(PrdRenderWithStyles, props ?? { content: "" }),
         renderReviewView: (props?: ReviewRenderProps): React.ReactElement =>
