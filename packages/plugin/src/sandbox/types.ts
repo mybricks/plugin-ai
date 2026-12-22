@@ -1,4 +1,4 @@
-import type { AgentHooks, ChatChipDef, ChatChipInstance } from "../../../agent/src";
+import type { AgentHooks, ChatChipDef, ChatChipInstance, CodeAgentPluginInput } from "../../../agent/src";
 import type { AgentSandbox } from "../../../agent/src";
 import type { AuditPowerImplementation, DomainAuditImplementation } from "../../../kit/src";
 import type { MentionProvider } from "../ui/components/types";
@@ -97,6 +97,8 @@ export interface RegistSandBoxConfig {
    * 文件和命令操作，由宿主提供。
    */
   agentSandbox: AgentSandbox;
+  /** 仅在首次创建本地 Agent 时追加的宿主插件。 */
+  plugins?: CodeAgentPluginInput[];
   understandAnyUI?: (import("react").ComponentType<{ bindingTo?: string; disabled?: boolean; Sender?: import("react").ComponentType<any>; Modal?: import("react").ComponentType<any>; setTitle?: (title: string) => void; hintAtZones?: (hint?: { selector: string | string[]; title: string }) => void }> & { getInfo?: (params: { id?: string }) => Promise<{ title?: string; description?: string } | undefined> });
   /** AgentSandbox 场景的页面分析执行器（如 local-iframe HTTP 分析）。 */
   pageAnalysis?: AuditPowerImplementation;

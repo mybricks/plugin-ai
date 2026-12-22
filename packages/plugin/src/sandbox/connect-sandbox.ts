@@ -1,10 +1,8 @@
 import { CodeAgent, DEFAULT_CONFIG_DIR_NAME, IDBHistory, isFileExcluded } from "../../../agent/src";
-import type { AgentSandbox, AgentSandboxFileEntry, AgentSandboxListOptions, Tool, History, TurnSender, SkillFile, UnifiedFile, AgentOptions, AttachmentContextItem } from "../../../agent/src";
-import type { AuditPowerImplementation, DomainAuditImplementation, PromptSections } from "../../../kit/src";
+import type { AgentSandbox, AgentSandboxFileEntry, AgentSandboxListOptions, Tool, UnifiedFile, AttachmentContextItem } from "../../../agent/src";
 import { buildDirectoryInfoSection, buildProjectInfoSection, promptSectionsAdaptToPromptOption, readGitBranchInfoFromSandbox } from "../../../kit/src";
 import { buildDesignerDevelopmentContext } from "./development-context";
-import type { RequestAsStreamFn } from "../../../request/src";
-import type { Hooks, SandboxChipsConfig, MentionProvider } from "./types";
+import type { Hooks, RegistSandBoxConfig } from "./types";
 import { context } from "../context";
 import { isCustomAgent } from "../agent-selection";
 import { getPluginLocale } from "../i18n";
@@ -12,7 +10,6 @@ import { createBuiltInSandboxPlugins } from "./plugins";
 import { createInitProjectTool } from "../../../agent/src/code-agent/tools";
 import { createCheckStatusTool } from "./tools/check-status";
 import { attachFiles } from "./initial-files";
-import type { Designer } from "./types";
 import {
   type ConnectToAIResult,
   type PluginParams,
@@ -85,7 +82,7 @@ function mergeVirtualFileEntries(
 /** 本地 CodeAgent：宿主直接提供 AgentSandbox。 */
 export function connectToLocalSandbox(
   comId: string,
-  { agentSandbox, designer, pageAnalysis, hooks, chips, mentions, tasksManager, domainAudit }: { agentSandbox: AgentSandbox; designer?: Designer; pageAnalysis?: AuditPowerImplementation; hooks?: Hooks; chips?: SandboxChipsConfig; mentions?: MentionProvider[]; tasksManager?: any; domainAudit?: DomainAuditImplementation },
+  { agentSandbox, designer, pageAnalysis, hooks, chips, mentions, tasksManager, domainAudit, plugins: hostPlugins }: RegistSandBoxConfig,
   {
     createAgent, requestAsStream, llmPluginKey, virtualFiles, configDirName, skills, plugins, promptSections, tools,
     getUserContextMessage, projectContext, formatUserMessage, disabledModes, codeRules, designRules, initialFiles,
@@ -98,6 +95,13 @@ export function connectToLocalSandbox(
   registerMentions(agentKey, mentions);
   const runtimeRef: AgentRuntimeRef = agentRuntimeRefs.get(agentKey) ?? { current: undefined };
   agentRuntimeRefs.set(agentKey, runtimeRef);
+  const requestGuard = { disabledHandler };
+  const existingAgent = context.agentMap.get(agentKey);
+  if (existingAgent) {
+    context.aiQueue.setRequestGuard(existingAgent, requestGuard);
+    return { history: existingAgent.getHistory(), disabledHandler, isRemoteAgent: false };
+  }
+
   const runtime = runtimeRef.current;
   const getRuntimePromptSections = (config = runtimeRef.current) => config?.promptSections ?? promptSections;
   const getRuntimeTools = (config = runtimeRef.current) => config?.tools ?? tools;
@@ -110,23 +114,16 @@ export function connectToLocalSandbox(
   const runtimeSkills = getRuntimeSkills(runtime);
   // Keep plugin-ai built-ins available for the AgentSandbox contract as well
   // as the legacy Designer sandbox.
-  const runtimePlugins = [...createBuiltInSandboxPlugins({
-    configDirName: resolvedConfigDirName,
-    pageAnalysis,
-  }), ...(plugins ?? [])]
-    .map((plugin) => {
-      const withSandbox = typeof plugin === "function" && (tasksManager || domainAudit)
-        ? ((ctx: Parameters<typeof plugin>[0]) => plugin({ ...ctx, sandbox: Object.assign({}, ctx.sandbox, { tasksManager, domainAudit }) }))
-        : plugin;
-      return injectPluginRuntimeContext(withSandbox, runtimeContext);
-    });
-  const requestGuard = { disabledHandler };
-
-  if (context.agentMap.has(agentKey)) {
-    const existingAgent = context.agentMap.get(agentKey)!;
-    context.aiQueue.setRequestGuard(existingAgent, requestGuard);
-    return { history: existingAgent.getHistory(), disabledHandler, isRemoteAgent: false };
-  }
+  const runtimePlugins = [
+    ...createBuiltInSandboxPlugins({ configDirName: resolvedConfigDirName, pageAnalysis }),
+    ...(plugins ?? []),
+    ...(hostPlugins ?? []),
+  ].map((plugin) => {
+    const withSandbox = typeof plugin === "function" && (tasksManager || domainAudit)
+      ? ((ctx: Parameters<typeof plugin>[0]) => plugin({ ...ctx, sandbox: Object.assign({}, ctx.sandbox, { tasksManager, domainAudit }) }))
+      : plugin;
+    return injectPluginRuntimeContext(withSandbox, runtimeContext);
+  });
 
   const getProjectContextFiles = async (): Promise<{
     files: UnifiedFile[];

@@ -340,16 +340,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
           tasksManager: config.tasksManager,
         }, { ...pluginParams, remoteAgent });
       } else {
-        result = connectToLocalSandbox(comId, {
-          agentSandbox: config.agentSandbox,
-          designer: config.designer,
-          domainAudit: config.domainAudit,
-          pageAnalysis: config.pageAnalysis,
-          hooks: config.hooks,
-          chips: config.chips,
-          mentions: config.mentions,
-          tasksManager: config.tasksManager,
-        }, pluginParams);
+        result = connectToLocalSandbox(comId, config, pluginParams);
       }
       if (typeof window !== "undefined") {
         const key = context.getAgentKey(comId);
