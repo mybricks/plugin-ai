@@ -116,7 +116,7 @@ export interface TestCase {
    * 特殊 playground 展示布局。
    * 默认走原始调试布局；chat-panel-skin 只展示皮肤预览用 ChatPanel。
    */
-  playgroundLayout?: "chat-panel-skin" | "tool-contract";
+  playgroundLayout?: "chat-panel-skin" | "tool-contract" | "tool-render-preview";
   /** ChatPanel 皮肤预览模式；default 不注入变量，custom 注入 demo 变量。 */
   chatPanelSkin?: "default" | "custom";
   /** ChatPanel 超长历史折叠配置 */

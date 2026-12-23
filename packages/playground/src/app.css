@@ -612,6 +612,102 @@
   background: var(--accent-bg);
 }
 
+/* ── tool-render 预览（需求确认按钮） ─────────────────────────────────────── */
+
+.pg-tool-render-preview {
+  width: 100%;
+  padding: 20px;
+  overflow: auto;
+}
+
+.pg-trp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.pg-trp-toolbar button {
+  padding: 5px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pg-trp-hint {
+  color: var(--text-1);
+  font-size: 12px;
+}
+
+.pg-trp-hint code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-code);
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.pg-trp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+  max-width: 720px;
+}
+
+.pg-trp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-1);
+}
+
+.pg-trp-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pg-trp-card-title {
+  color: var(--text-0);
+  font-size: 13px;
+}
+
+.pg-trp-card-desc {
+  color: var(--text-1);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.pg-trp-card-body {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-0);
+}
+
+.pg-trp-error-demo {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.pg-trp-error-demo-render {
+  min-width: 0;
+  flex: 1;
+}
+
+.pg-trp-error-demo-note {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 0 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+
 .pg-action-btn:disabled {
   cursor: not-allowed;
   opacity: 0.55;

@@ -86,6 +86,7 @@ import {
 import { markdownRichCase, userMessageWithLinksCase, userMessageWithTenImagesCase, oversizedUserMessageWithTenImagesCase, assistantMessageWithMarkdownImageCase, streamingMarkdownCase, toolThenEmptyContentCase, assistantMessageWithLinksCase, assistantMessageLinkOpenCase } from "./ui-render";
 import { toolCallGroupingCase } from "./tool-call-grouping";
 import { renderEmptyAboveCase } from "./ui-render-empty-above";
+import { toolRenderPreviewCase } from "./tool-render-preview";
 import { selectorRenderInTopCase } from "./ui-selector-render-in-top";
 import { multiEditSameFileCase, multiEditPartialSuccessCase } from "./multi-edit";
 import { editDoomLoopCase, editNoDoomLoopCase } from "./edit-doom-loop";
@@ -311,6 +312,7 @@ export const ALL_CASES: TestCase[] = [
   assistantMessageLinkOpenCase,
   toolCallGroupingCase,
   renderEmptyAboveCase,
+  toolRenderPreviewCase,
   selectorRenderInTopCase,
   renderAttachmentSuffixCase,
   renderFocusCase,
