@@ -22,18 +22,27 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
   let badgeIcon: HTMLDivElement | undefined;
   let badgeLabel: HTMLDivElement | undefined;
   let badgeTail: HTMLSpanElement | undefined;
+  let badgeVersion: HTMLSpanElement | undefined;
   let clientName = '本地 Agent';
+  let version: string | undefined;
   let activeLabel = '';
   let notice = '';
   let hovered = false;
   let visible = true;
   let activityTimer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
+  let activityGeneration = 0;
+  const activeActivities = new Set<number>();
   const updateBadge = () => {
     if (!badge || !badgeIcon || !badgeLabel) return;
     const description = notice || `已连接 ${clientName}，${clientName} 可能会操作你的文件`;
-    badge.setAttribute('aria-label', activeLabel || description);
+    const hoverDescription = version ? `${activeLabel || description}（版本：${version}）` : activeLabel || description;
+    badge.setAttribute('aria-label', hoverDescription);
     badgeLabel.firstChild!.textContent = activeLabel || description;
+    if (badgeVersion) {
+      badgeVersion.textContent = version ? `版本：${version}` : '';
+      badgeVersion.style.display = hovered && version ? 'block' : 'none';
+    }
     badgeLabel.style.display = activeLabel || hovered ? 'block' : 'none';
     const agentStyle = AGENT_STYLES[clientName.toLowerCase()] ?? BASE_AGENT_STYLE;
     badgeIcon.style.boxShadow = activeLabel
@@ -42,6 +51,7 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
   };
   const hideBadge = () => {
     generation++;
+    activeActivities.clear();
     if (activityTimer) clearTimeout(activityTimer);
     activityTimer = undefined;
     activeLabel = '';
@@ -52,6 +62,7 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
     badgeIcon = undefined;
     badgeLabel = undefined;
     badgeTail = undefined;
+    badgeVersion = undefined;
   };
   const showBadge = () => {
     if (badge) return;
@@ -60,19 +71,22 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
     element.tabIndex = 0;
     Object.assign(element.style, {
       position: 'fixed', right: '20px', bottom: '20px', zIndex: '2147483647',
-      width: '36px', height: '36px',
+      width: '24px', height: '24px',
       font: '13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif',
     });
     element.style.display = visible ? '' : 'none';
     const label = document.createElement('div');
     Object.assign(label.style, {
-      position: 'absolute', right: '0', bottom: '46px',
+      position: 'absolute', right: '0', bottom: '34px',
       display: 'none', width: 'max-content', maxWidth: 'min(320px, calc(100vw - 90px))',
       boxSizing: 'border-box', padding: '8px 12px',
       color: 'var(--mybricks-text-color-primary, #191a23)', borderRadius: '14px 14px 5px 14px',
       boxShadow: '0 4px 16px rgba(25, 26, 35, .14)', overflowWrap: 'anywhere',
     });
     label.appendChild(document.createElement('span'));
+    const versionLine = document.createElement('span');
+    Object.assign(versionLine.style, { display: 'none', marginTop: '4px', color: 'var(--mybricks-text-color-secondary, #8c919a)', fontSize: '11px' });
+    label.appendChild(versionLine);
     const tail = document.createElement('span');
     Object.assign(tail.style, {
       position: 'absolute', right: '12px', bottom: '-7px', width: '10px', height: '8px',
@@ -82,7 +96,7 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
     label.appendChild(tail);
     const icon = document.createElement('div');
     Object.assign(icon.style, {
-      width: '36px', height: '36px', flex: 'none', borderRadius: '8px',
+      width: '24px', height: '24px', flex: 'none', borderRadius: '8px',
       display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: '600',
       transition: 'box-shadow .2s ease',
     });
@@ -96,6 +110,7 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
     badgeIcon = icon;
     badgeLabel = label;
     badgeTail = tail;
+    badgeVersion = versionLine;
     updateClientName(clientName);
   };
   const updateClientName = (name: string) => {
@@ -117,8 +132,8 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
         const namespace = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(namespace, 'svg');
         svg.setAttribute('viewBox', '0 0 36 36');
-        svg.setAttribute('width', '36');
-        svg.setAttribute('height', '36');
+        svg.setAttribute('width', '24');
+        svg.setAttribute('height', '24');
         svg.setAttribute('aria-hidden', 'true');
         const robot = document.createElementNS(namespace, 'g');
         robot.setAttribute('transform', 'translate(9 9) rotate(-28 18 18)');
@@ -140,6 +155,8 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
     updateBadge();
   };
   const startActivity = (message: { type?: string; name?: string }) => {
+    const currentActivity = ++activityGeneration;
+    activeActivities.add(currentActivity);
     if (activityTimer) clearTimeout(activityTimer);
     activityTimer = undefined;
     const name = message.type === 'call' ? message.name : undefined;
@@ -151,15 +168,15 @@ export function createConnectionIndicator(onActivityChange?: (activity: string |
         : '正在使用设计器';
     onActivityChange?.(activeLabel);
     updateBadge();
-    const started = Date.now();
     const currentGeneration = generation;
     return () => {
-      if (currentGeneration !== generation) return;
+      if (currentGeneration !== generation || !activeActivities.delete(currentActivity) || activeActivities.size) return;
       if (activityTimer) clearTimeout(activityTimer);
-      activityTimer = setTimeout(() => { activeLabel = ''; activityTimer = undefined; onActivityChange?.(undefined); updateBadge(); }, Math.max(0, 700 - (Date.now() - started)));
+      activityTimer = setTimeout(() => { activeLabel = ''; activityTimer = undefined; onActivityChange?.(undefined); updateBadge(); }, 3000);
     };
   };
+  const setVersion = (value: string | undefined) => { version = value; updateBadge(); };
   const setVisible = (value: boolean) => { visible = value; if (badge) badge.style.display = value ? '' : 'none'; };
   const setNotice = (value: string) => { notice = value; updateBadge(); };
-  return { show: showBadge, hide: hideBadge, setVisible, setNotice, setClientName: updateClientName, startActivity };
+  return { show: showBadge, hide: hideBadge, setVisible, setNotice, setClientName: updateClientName, setVersion, startActivity };
 }

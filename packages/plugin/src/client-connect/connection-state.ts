@@ -3,6 +3,7 @@ export interface AgentConnectionState {
   enabled: boolean;
   status: AgentConnectionStatus;
   clientName?: string;
+  version?: string;
   activity?: string;
 }
 
@@ -25,7 +26,7 @@ export function subscribeConnectionState(listener: () => void): () => void {
 }
 export function updateConnectionState(patch: Partial<AgentConnectionState>): void {
   const next = { ...state, ...patch };
-  if (next.enabled === state.enabled && next.status === state.status && next.clientName === state.clientName && next.activity === state.activity) return;
+  if (next.enabled === state.enabled && next.status === state.status && next.clientName === state.clientName && next.version === state.version && next.activity === state.activity) return;
   state = next;
   listeners.forEach(listener => listener());
 }

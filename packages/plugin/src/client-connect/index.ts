@@ -76,7 +76,7 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
   const syncPlacement = () => indicator.setVisible(!hasEmbeddedIndicator());
   syncPlacement();
   const unsubscribePlacement = subscribeIndicatorPlacement(syncPlacement);
-  updateConnectionState({ enabled: true, status: 'connecting', clientName: undefined, activity: undefined });
+  updateConnectionState({ enabled: true, status: 'connecting', clientName: undefined, version: undefined, activity: undefined });
   const refreshTools = async () => {
     tools = (agent.getToolDefinitions ? await agent.getToolDefinitions() : (agent.getTools?.() ?? []).map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters }))).filter(tool => !excluded(tool.name));
     const resources = agent._getPluginResources?.();
@@ -164,7 +164,12 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
         try { message = JSON.parse(event.data); } catch { return; }
         if (message?.type === 'connected' && typeof message.clientName === 'string') {
           const name = message.clientName.trim();
-          if (name && name.length <= 60 && !/[\u0000-\u001f\u007f]/.test(name)) { indicator.setClientName(name); updateConnectionState({ clientName: name }); }
+          if (name && name.length <= 60 && !/[\u0000-\u001f\u007f]/.test(name)) {
+            const version = typeof message.version === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(message.version) ? message.version : undefined;
+            indicator.setClientName(name);
+            indicator.setVersion(version);
+            updateConnectionState({ clientName: name, version });
+          }
           return;
         }
         if (message?.type === 'activity' && message.operation === 'save') {
