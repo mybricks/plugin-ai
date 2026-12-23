@@ -38,6 +38,8 @@ import { HttpAgent } from "../ui/chat/chat-panel/remote/http-agent";
 import { WebSocketAgent } from "../ui/chat/chat-panel/websocket-agent";
 import { createBuiltInSandboxPlugins } from "./plugins";
 import { createCheckStatusTool } from "./tools/check-status";
+import { createBeautifyConfirmTool } from "./tools/beautify-confirm";
+import { createBeautifyChangeTool } from "./tools/beautify-change";
 import type { Designer, Hooks, MentionProvider, SandboxChipsConfig } from "./types";
 import {
   getProjectContextExclude,
@@ -106,6 +108,16 @@ const unsupportedRemoteFs: RemoteFileSystem = {
     throw new Error("[plugin-ai] WebSocket agent does not expose a remote file system.");
   },
 };
+
+/**
+ * 动态翻转指定 Agent 的 stage 业务变量（初始化需求确认后 '0'→'1'，页面不刷新）。
+ * key 兼容两种取值：comId（对齐 _sandbox_.helpers 约定，经 getAgentKey 归一为 pluginKey_comId）
+ * 或完整 agentKey；查无对应 Agent（含非 WebSocket 类型）时静默忽略。
+ */
+export function updateAgentStage(key: string, stage: string): void {
+  const agent = context.agentMap.get(context.getAgentKey(key)) ?? context.agentMap.get(key);
+  if (typeof agent?.updateStage === "function") agent.updateStage(stage);
+}
 
 /** HTTP Agent 绑定宿主的本地视图，并将远端文件操作交给 AgentSandbox。 */
 export function connectToRemoteAI(
@@ -188,6 +200,14 @@ export function connectToRemoteAI(
       // bash 已由结构化的 move/copy/rename 工具替代，默认不再暴露。
       // createBashTool(runtimeSandbox.commands),
       ...(skillTool ? [skillTool] : []),
+      // 需求确认：beautify 阶段专用，文档就绪回调由宿主经 PluginParams 注入（按钮发送消息走渲染层 send）。
+      createBeautifyConfirmTool({
+        onBeautifyDocReady: params.onBeautifyDocReady,
+      }),
+      // 需求变化：AI 修订需求文档后触发，宿主刷新接口文档（调试期 console.log）。
+      createBeautifyChangeTool({
+        onBeautifyChange: params.onBeautifyChange,
+      }),
       ...browserToolsWithoutInit,
     ];
 
@@ -289,6 +309,7 @@ export function connectToRemoteAI(
       projectId: remoteAgent.projectId,
       appId: remoteAgent.appId,
       appType: remoteAgent.appType,
+      stage: remoteAgent.stage,
       clientType: remoteAgent.clientType,
       meta: remoteAgent.meta,
       sessionId: remoteAgent.sessionId,

@@ -247,6 +247,14 @@ export const lang = {
     submitting: () => i18n({ zh: "提交中…", en: "Submitting…" }),
     skipping: () => i18n({ zh: "跳过中…", en: "Skipping…" }),
   },
+  beautifyConfirm: {
+    title: () => i18n({ zh: "需求文档已生成，是否立即开发？", en: "Requirement document is ready. Start development now?" }),
+    confirmButton: () => i18n({ zh: "立即开发", en: "Start development" }),
+    cancel: () => i18n({ zh: "取消", en: "Cancel" }),
+    waiting: () => i18n({ zh: "待确认", en: "Pending" }),
+    confirmed: () => i18n({ zh: "已确认", en: "Confirmed" }),
+    cancelled: () => i18n({ zh: "已取消", en: "Cancelled" }),
+  },
   tool: {
     running: () => i18n({ zh: "执行中", en: "Running" }),
     failed: () => i18n({ zh: "执行失败", en: "Failed" }),

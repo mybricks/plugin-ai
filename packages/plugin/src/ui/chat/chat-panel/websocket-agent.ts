@@ -53,6 +53,8 @@ export interface WebSocketAgentOptions {
   appId?: string | number;
   /** 业务变量：应用类型，随 /chat/stream 的 variables 发送。 */
   appType?: string | number;
+  /** 业务变量：需求阶段标记（'0' 需求分析 / '1' 已确认），随 /chat/stream 的 variables 发送；确认后经 updateStage 动态翻转。 */
+  stage?: string;
   /** 客户端类型标识，仅作记录。 */
   clientType?: string;
   /** 业务元数据，创建会话时原样落库。 */
@@ -566,13 +568,22 @@ export class WebSocketAgent {
     this.socket = null;
     this.socketReady = false;
   }
+
+  /**
+   * 动态更新 stage 业务变量（初始化需求确认后 '0'→'1'，页面不刷新）。
+   * 只改本实例 options，下一轮 buildStreamVariables 即携带新值。
+   */
+  updateStage(stage: string): void {
+    this.options.stage = stage;
+  }
   // ─── SSE 对话流 ────────────────────────────────────────────────────────
-  /** 组装 /chat/stream 的业务变量：合并配置的 projectId/appId/appType；无 agentCode 时不发送。 */
+  /** 组装 /chat/stream 的业务变量：合并配置的 projectId/appId/appType/stage；无 agentCode 时不发送。 */
   private buildStreamVariables(extra?: Record<string, any>): Record<string, any> | undefined {
     const variables: Record<string, any> = { ...(extra ?? {}) };
     if (this.options.projectId !== undefined) variables.projectId = this.options.projectId;
     if (this.options.appId !== undefined) variables.appId = this.options.appId;
     if (this.options.appType !== undefined) variables.appType = this.options.appType;
+    if (this.options.stage !== undefined) variables.stage = this.options.stage;
     return Object.keys(variables).length > 0 && this.options.agentCode ? variables : undefined;
   }
 

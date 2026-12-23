@@ -53,6 +53,8 @@ export interface RemoteAgentConfig {
   appId?: string | number;
   /** 应用类型（仅 websocket 类型），随 /chat/stream 的 variables 发送。 */
   appType?: string | number;
+  /** 需求阶段标记（仅 websocket 类型）：'0' 需求分析 / '1' 已确认，随 variables 发送；确认后经 window._sandbox_.updateAgentStage 翻转。 */
+  stage?: string;
   /** 客户端类型标识（仅 websocket 类型）。 */
   clientType?: string;
   /** 业务元数据（仅 websocket 类型）。 */
@@ -168,6 +170,10 @@ export interface PluginParams {
   history?: History;
   remoteAgent?: RemoteAgentConfig;
   sender?: TurnSender;
+  /** 需求文档就绪回调：beautify-confirm 工具执行时触发，宿主重拉中心区文档。 */
+  onBeautifyDocReady?: () => void;
+  /** 需求变化回调：beautify-change 工具执行时触发，宿主刷新接口文档。 */
+  onBeautifyChange?: () => void;
   agentRuntimeRefs: Map<string, AgentRuntimeRef>;
 }
 

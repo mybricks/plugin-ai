@@ -28,6 +28,7 @@ import {
   ASK_QUESTIONS_TOOL_NAME,
 } from "../../../../../../agent/src";
 import { CHECK_STATUS_TOOL_NAME } from "../../../../sandbox/tools/check-status";
+import { BEAUTIFY_CONFIRM_TOOL_NAME } from "../../../../sandbox/tools/beautify-confirm";
 import { INIT_PROJECT_TOOL_NAME } from "../../../../../../agent/src/code-agent/tools";
 import { ReadFileRenderer } from "./built-ins/read-file";
 import { WriteFileRenderer } from "./built-ins/write-file";
@@ -42,6 +43,7 @@ import { SkillRenderer } from "./built-ins/skill";
 import { InitProjectRenderer } from "./built-ins/init-project";
 import { BashRenderer } from "./built-ins/bash";
 import { AskQuestionsRenderer } from "./built-ins/ask-questions";
+import { BeautifyConfirmRenderer } from "./built-ins/beautify-confirm";
 import { isPlanFilePath } from "../../../components/plan";
 import { lang } from "../../../../i18n";
 
@@ -111,3 +113,5 @@ registerToolRenderer(
   (tool) => tool.args?.command ?? lang.tool.command(),
 );
 registerToolRenderer(ASK_QUESTIONS_TOOL_NAME, (tool, ctx) => AskQuestionsRenderer(tool, ctx));
+// 「初始化需求确认」卡片：富交互卡片，不传 summaryRender 使其始终独立展示、不参与聚合折叠。
+registerToolRenderer(BEAUTIFY_CONFIRM_TOOL_NAME, (tool, ctx) => BeautifyConfirmRenderer(tool, ctx));

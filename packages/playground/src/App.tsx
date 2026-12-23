@@ -12,6 +12,7 @@ import { useRequestInspector, type RequestSnapshot } from "./lib/use-request-ins
 import type { MemFS } from "./lib/mem-fs";
 import { getWebFetchUrl, setWebFetchUrl, getDefaultUrlForCase } from "./lib/web-fetch-state";
 import { ToolContractLab } from "./tool-contract-lab";
+import { ToolRenderPreview } from "./tool-render-preview";
 import { getPlaygroundLocale, navigateToPlaygroundLocale, type PlaygroundLocale } from "./locale";
 import "./app.css";
 import markdownSkinSpecial from "./markdown-skin-special.module.css";
@@ -419,14 +420,15 @@ export default function App({ cases, suite }: { cases: TestCase[]; suite: "local
   const [webFetchUrl, setWebFetchUrlState] = useState(() => getDefaultUrlForCase(initialCase?.id ?? ""));
   const isChatPanelSkinLayout = activeCase?.playgroundLayout === "chat-panel-skin";
   const isToolContractLayout = activeCase?.playgroundLayout === "tool-contract";
+  const isToolRenderPreviewLayout = activeCase?.playgroundLayout === "tool-render-preview";
   const isDefaultChatPanelSkin = activeCase?.chatPanelSkin === "default";
 
   const { wrappedRequest, snapshots } = useRequestInspector(
-    isChatPanelSkinLayout || isToolContractLayout || suite === "http" ? null : activeCase?.request ?? null
+    isChatPanelSkinLayout || isToolContractLayout || isToolRenderPreviewLayout || suite === "http" ? null : activeCase?.request ?? null
   );
 
   const { agent: localAgent, memFS } = usePlaygroundAgent(
-    isToolContractLayout || suite === "http" ? null : activeCase,
+    isToolContractLayout || isToolRenderPreviewLayout || suite === "http" ? null : activeCase,
     isChatPanelSkinLayout ? null : wrappedRequest
   );
   const { agent: httpAgent, calls: httpCalls } = useHttpAgent(activeCase?.httpScenario);
@@ -569,6 +571,8 @@ export default function App({ cases, suite }: { cases: TestCase[]; suite: "local
 
         {isToolContractLayout ? (
           <div className="pg-content"><ToolContractLab initialFiles={activeCase?.initialFiles ?? []} /></div>
+        ) : isToolRenderPreviewLayout ? (
+          <div className="pg-content"><ToolRenderPreview /></div>
         ) : isChatPanelSkinLayout ? (
           <div className="pg-content pg-chat-skin-content">
             <div className="pg-chat-skin-aside">
