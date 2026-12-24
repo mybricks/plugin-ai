@@ -7,6 +7,7 @@ import { TextShimmer } from "../../components/text-shimmer";
 import { AttachmentsList } from "../../components/attachments";
 import { ImagePreviewGroup } from "../../components/image-preview";
 import { ElapsedTime } from "../../components/elapsed-time";
+import { useTypewriter } from "./use-typewriter";
 import type { MessageRecord } from "../use-session";
 import type {
   ToolCallRecord,
@@ -739,7 +740,7 @@ const MessageIteration = React.memo(function MessageIteration({
                   {lang.chat.retryProgress(retryState.attempt, retryState.maxRetries)}
                 </span>
               )}
-              <MarkdownMessage message={iter.content} />
+              <TypewriterMarkdown text={iter.content} streaming={llmStreaming} />
             </div>
             {iter.startTime && <ElapsedTime startTime={iter.startTime} endTime={iter.endTime} className={css["planning-elapsed"]} showImmediately={iter.endTime === undefined} />}
           </>
@@ -933,6 +934,10 @@ function getOpenableLinkHref(anchor: HTMLAnchorElement): string | null {
 
   return null;
 }
+
+const TypewriterMarkdown = ({ text, streaming }: { text: string; streaming: boolean }) => (
+  <MarkdownMessage message={useTypewriter(text, streaming)} />
+);
 
 const MarkdownMessage = ({ message, className }: { message: string; className?: string }) => {
   const ref = useRef<HTMLDivElement>(null);
