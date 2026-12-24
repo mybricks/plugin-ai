@@ -22,6 +22,7 @@ import { normalizeAttachments } from "../../../../../agent/src/types";
 import { sanitizeFileName } from "../../components/attachments/attachmentMeta";
 import { WEBSOCKET_AGENT_SESSION_STAGE } from "./session-status";
 import { SteerChannel, type SteerParams } from "./websocket-agent-steer";
+import { parseSseEvent } from "./sse-parser";
 
 /** 解析鉴权字段：支持字符串或按请求实时取值的函数。 */
 function resolveAuthValue(v?: string | (() => string | undefined | null)): string | undefined {
@@ -1406,20 +1407,6 @@ class ToolCallExpiredError extends Error {
     super(message);
     this.name = "ToolCallExpiredError";
   }
-}
-
-function parseSseEvent(raw: string): ChatEvent | null {
-  let name = "message";
-  const data: string[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (line.startsWith(":")) continue; // 忽略 SSE 注释行（如心跳 : ping）
-    if (line.startsWith("event:")) name = line.slice(6).trim();
-    else if (line.startsWith("data:")) data.push(line.slice(5));
-  }
-  if (!data.length) return null;
-  const text = data.join("\n");
-  try { return { name, data: JSON.parse(text) }; }
-  catch { return { name, data: text }; }
 }
 
 function parseArgs(value: any): any {

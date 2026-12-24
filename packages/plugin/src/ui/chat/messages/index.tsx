@@ -704,7 +704,7 @@ const MessageIteration = React.memo(function MessageIteration({
             <span>{warmupText}</span>
           )}
         </div>
-        <ElapsedTime startTime={warmupIter.startTime} endTime={warmupIter.endTime} className={css["planning-elapsed"]} />
+        <ElapsedTime startTime={warmupIter.startTime} endTime={warmupIter.endTime} className={css["planning-elapsed"]} showImmediately={warmupIter.endTime === undefined} />
       </div>
     );
   }
@@ -741,7 +741,7 @@ const MessageIteration = React.memo(function MessageIteration({
               )}
               <MarkdownMessage message={iter.content} />
             </div>
-            {iter.startTime && <ElapsedTime startTime={iter.startTime} endTime={iter.endTime} className={css["planning-elapsed"]} />}
+            {iter.startTime && <ElapsedTime startTime={iter.startTime} endTime={iter.endTime} className={css["planning-elapsed"]} showImmediately={iter.endTime === undefined} />}
           </>
         ) : shouldShowResponsePlaceholder ? (
           <>
@@ -753,7 +753,7 @@ const MessageIteration = React.memo(function MessageIteration({
               )}
               <TextShimmer className={css["iter-header-placeholder"]}>{stageText ?? lang.chat.waitingForModel()}</TextShimmer>
             </div>
-            {iter.startTime && <ElapsedTime startTime={iter.startTime} endTime={iter.endTime} className={css["planning-elapsed"]} />}
+            {iter.startTime && <ElapsedTime startTime={iter.startTime} endTime={iter.endTime} className={css["planning-elapsed"]} showImmediately={iter.endTime === undefined} />}
           </>
         ) : null}
       </div>
