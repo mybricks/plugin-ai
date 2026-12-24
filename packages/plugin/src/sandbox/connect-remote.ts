@@ -303,7 +303,7 @@ export function connectToRemoteAI(
       history: wsHistory,
       historyKey: agentKey,
       getSeedMessages: buildSeedMessages,
-      onSessionReset: remoteAgent.onSessionReset,
+      onSessionCreated: remoteAgent.onSessionCreated,
     });
     agentRef.current = agent;
     agent.start(); // 依赖绑定完成后再触发历史加载

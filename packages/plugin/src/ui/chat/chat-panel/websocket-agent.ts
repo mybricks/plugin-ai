@@ -2,7 +2,6 @@ import {
   AgentEvents,
   AgentModeEnum,
   HistoryManager,
-  kv,
   type AgentMode,
   type AgentHooks,
   type BoundHistory,
@@ -83,11 +82,8 @@ export interface WebSocketAgentRuntimeOptions {
    * 在 SessionHTTPHistory 等需要先有 agent 实例才能拿到 sessionId 的场景下使用。
    */
   getSessionId?: () => string | undefined;
-  /**
-   * 本地会话被重置/清除时触发；调用方可在此通知后端清理其保存的 sessionId。
-   * 入参为被重置前的 sessionId。
-   */
-  onSessionReset?: (sessionId: string) => void | Promise<void>;
+  /** 服务端分配了 sessionId 时回调，由宿主负责保存；本类不做任何持久化。 */
+  onSessionCreated?: (sessionId: string) => void | Promise<void>;
 }
 
 interface WebSocketAgentRequestAICommonParams {
@@ -139,10 +135,6 @@ export interface ChatStreamState {
   answer: string;
 }
 
-interface PersistedSession {
-  /** 服务端会话 ID */
-  sessionId?: string;
-}
 
 const MAX_RECONNECT_ATTEMPTS = 6;
 
@@ -202,7 +194,7 @@ export class WebSocketAgent {
   private readonly teamStatus = new Map<string, "RUNNING" | "DONE" | "FAILED">();
   private state: AgentRuntimeState = { running: false };
   private readonly getSessionIdForHistory?: () => string | undefined;
-  private readonly onSessionReset?: (sessionId: string) => void | Promise<void>;
+  private readonly onSessionCreated?: (sessionId: string) => void | Promise<void>;
   /** 最近一次历史拉页的 hasMore（首屏 load 不经 loadOlderTurns，由 onPageLoaded 回调同步）。 */
   private historyHasMore: boolean | undefined;
 
@@ -217,7 +209,7 @@ export class WebSocketAgent {
     this.hooks = runtime.hooks;
     this.getSeedMessages = runtime.getSeedMessages;
     this.getSessionIdForHistory = runtime.getSessionId;
-    this.onSessionReset = runtime.onSessionReset;
+    this.onSessionCreated = runtime.onSessionCreated;
     this.historyManager = new HistoryManager({
       history: runtime.history ?? null,
       key: runtime.history ? (runtime.historyKey ?? this.key) : undefined,
@@ -236,8 +228,8 @@ export class WebSocketAgent {
       finishTurn: (turn, status, error) => this.finishTurn(turn, status, error),
       notifyRunning: () => this.refreshRunningState(),
     });
-    // 优先使用传入的 sessionId，其次从持久化 KV 读取。
-    const initialSessionId = options.sessionId ?? kv.get<PersistedSession>(this.persistedSessionKey())?.sessionId;
+    // sessionId 只由宿主传入；为空时首轮对话创建，之后保持不变
+    const initialSessionId = options.sessionId || undefined;
     if (initialSessionId) {
       this._sessionId = initialSessionId;
       this.conversationSessionId = initialSessionId;
@@ -249,39 +241,16 @@ export class WebSocketAgent {
     void this.ensureHistoryReady();
   }
 
-  private persistedSessionKey(): string {
-    return this.key;
+  private reportSessionId(sessionId: string): void {
+    Promise.resolve(this.onSessionCreated?.(sessionId)).catch((error) =>
+      console.warn("[WebSocketAgent] onSessionCreated failed:", error));
   }
 
-  private persistSession(): void {
-    if (!this.sessionId) {
-      kv.remove(this.persistedSessionKey());
-      return;
-    }
-    kv.set<PersistedSession>(this.persistedSessionKey(), {
-      sessionId: this.sessionId,
-    });
-  }
-
-  /** 清空本地会话痕迹，下一轮重新走 POST /sessions。 */
-  private resetSession(): void {
-    const previousSessionId = this._sessionId;
-    this._sessionId = undefined;
+  /** 丢弃连接凭证，下一轮用同一个 sessionId 重新建连。 */
+  private resetConnection(): void {
     this.sessionToken = undefined;
     this.channelUrl = undefined;
     this.sessionExpiresAt = undefined;
-    this.conversationSessionId = undefined;
-    kv.remove(this.persistedSessionKey());
-    if (previousSessionId && this.onSessionReset) {
-      try {
-        const result = this.onSessionReset(previousSessionId);
-        if (result && typeof result.then === "function") {
-          result.catch((error) => console.warn("[WebSocketAgent] onSessionReset failed:", error));
-        }
-      } catch (error) {
-        console.warn("[WebSocketAgent] onSessionReset failed:", error);
-      }
-    }
   }
 
   // ─── UI 依赖的公开面（对齐 HttpAgent） ──────────────────────────────────
@@ -541,7 +510,7 @@ export class WebSocketAgent {
     this.socket = null;
     this.socketReady = false;
     this.clearTimers();
-    this.resetSession();
+    this.resetConnection();
     await this.historyManager.clear();
   }
 
@@ -553,9 +522,7 @@ export class WebSocketAgent {
   }
 
   /**
-   * 仅断开本地通道，不删除远程会话——会话与 seed 标记已持久化到 KV，
-   * 刷新/重新挂载后可凭 wsUrl 直接恢复（会话有效期内）。
-   * 如需彻底销毁会话请调用 clearHistory()。
+   * 仅断开本地通道；清除会话消息请调用 clearHistory()。
    */
   dispose(): void {
     this.disposed = true;
@@ -827,7 +794,7 @@ export class WebSocketAgent {
             event.data.sessionId,
           );
           this.conversationSessionId = event.data.sessionId;
-          this.persistSession();
+          this.reportSessionId(event.data.sessionId);
         }
         return false;
       case "delta":
@@ -1060,7 +1027,7 @@ export class WebSocketAgent {
         this.sessionExpiresAt = parseExpiresAt(session.expiresAt);
         this.conversationSessionId = this.conversationSessionId ?? session.sessionId;
         if (Number(session.heartbeatIntervalMs) > 0) this.heartbeatIntervalMs = Number(session.heartbeatIntervalMs);
-        this.persistSession();
+        this.reportSessionId(this._sessionId);
       } else if (!this.channelUrl || isExpired(this.sessionExpiresAt)) {
         // 复用传入或缓存的 sessionId，通过 sessions 接口获取 wsUrl 等连接信息。
         const response = await fetch(`${this.options.baseUrl}/api/v1/sessions`, {
@@ -1169,7 +1136,7 @@ export class WebSocketAgent {
     this.clearTimers();
     if (this.disposed || this.stopReconnect) return;
     if (code === 4001) return; // 被同会话新连接顶替，不重连
-    if (code === 4003) { this.resetSession(); return; } // 会话终结：清空会话与 seed 标记，下轮重建
+    if (code === 4003) { this.resetConnection(); return; } // 通道终结：下轮重新建连
     if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) return;
     const delay = Math.min(1000 * 2 ** this.reconnectAttempts, 30000);
     this.reconnectAttempts += 1;
@@ -1350,10 +1317,7 @@ export class WebSocketAgent {
     }
   }
 
-  /**
-   * 主动关闭 MCP 会话。鉴权必须使用该会话自己的 token（创建会话时返回），
-   * 用 apiKey 会得到 401。调用后通道以 4003 断开、token 作废。
-   */
+  /** 清除服务端会话消息（会话本身保留）。鉴权用会话自己的 token。 */
   /** 最近一次 closeSession 失败原因（接口 error.message / HTTP 状态），供 clearHistory 透传给 UI */
   private closeSessionError: string | undefined;
 
@@ -1363,7 +1327,7 @@ export class WebSocketAgent {
     if (!sessionId) return true;
     try {
       // 网关鉴权：Authorization 走会话 token；token/session 头随其他接口同口径实时取值
-      const resp = await fetch(`${this.options.baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/delete/messages `, {
+      const resp = await fetch(`${this.options.baseUrl}/api/v1/sessions/${encodeURIComponent(sessionId)}/delete/messages`, {
         method: "DELETE",
         headers: { ...this.buildAuthHeaders() },
       });

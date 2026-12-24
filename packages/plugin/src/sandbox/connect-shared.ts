@@ -59,11 +59,8 @@ export interface RemoteAgentConfig {
   meta?: Record<string, any>;
   /** 服务端 sessionId（仅 websocket 类型）；传入时复用该会话。 */
   sessionId?: string;
-  /**
-   * 本地会话被重置/清除时触发；调用方可在此通知后端清理其保存的 sessionId。
-   * 入参为被重置前的 sessionId。（仅 websocket 类型）
-   */
-  onSessionReset?: (sessionId: string) => void | Promise<void>;
+  /** 服务端分配 sessionId 时回调，由宿主保存并在下次传入。（仅 websocket 类型） */
+  onSessionCreated?: (sessionId: string) => void | Promise<void>;
 }
 
 export interface AgentRuntimeConfig {
