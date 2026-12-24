@@ -36,8 +36,6 @@ export interface ToolRendererContext {
   cancel: () => Promise<boolean>;
   configDirName: string;
   getSkillDisplayName?: (name: string) => string | undefined;
-  /** 以用户身份发送一条新消息（等同输入框发送）；聊天能力不可用时为 undefined。 */
-  send?: (message: string) => void;
 }
 
 /** 正常展示用：独立工具卡片 / 分组展开后的逐条详情，始终返回一个 React 元素。 */
@@ -80,9 +78,6 @@ export function createToolRendererContext(
     configDirName: getConfigDirNameFromAgent(agent),
     getSkillDisplayName: typeof (agent as any)?.getSkillDisplayName === "function"
       ? (name) => (agent as any).getSkillDisplayName(name) : undefined,
-    // ChatAgent.send 走 aiQueue 排队，等同输入框发送；无 send 能力的 agent（如远端只读）不注入。
-    send: typeof (agent as any)?.send === "function"
-      ? (message: string) => (agent as any).send({ message, attachments: [] }) : undefined,
   };
 }
 

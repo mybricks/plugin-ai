@@ -24,7 +24,7 @@ import { chipRegistry } from "./chip-registry";
 import { referRegistry, type ReferResolver } from "./refer-registry";
 export { referRegistry } from "./refer-registry";
 export type { ReferResolver, ReferData } from "./refer-registry";
-import { connectToRemoteAI, updateAgentStage } from "./connect-remote";
+import { connectToRemoteAI } from "./connect-remote";
 import { isHttpAgent } from "../ui/chat/chat-panel/remote/http-agent";
 import { createFileCommands } from "./file-commands";
 import { connectToLocalSandbox } from "./connect-sandbox";
@@ -199,11 +199,6 @@ export interface SandboxAPI {
    */
   connectToAI: (comId: string, config: RegistSandBoxConfig) => ConnectToAIResult;
   /**
-   * 动态翻转指定会话 Agent 的 stage 业务变量（初始化需求确认后 '0'→'1'，页面不刷新）。
-   * key 为 connectToAI 传入的 comId（或完整 agentKey）；查无对应 Agent 时静默忽略。
-   */
-  updateAgentStage: (key: string, stage: string) => void;
-  /**
    * 注册一个全局引用解析器（`refer://<scheme>/<id>`），供消息中的引用渲染 hover 卡片。
    * 与 comId / agent 无关，按 scheme 全局唯一，后注册覆盖先注册。
    */
@@ -228,7 +223,6 @@ declare global {
      * Sandbox 与 Plugin 的统一交互 API。
      *
      * - `_sandbox_.connectToAI(comId, config)`：sandbox 注册自身能力给 Plugin
-     * - `_sandbox_.updateAgentStage(key, stage)`：翻转指定会话的业务 stage（初始化需求确认后 '0'→'1'）
      * - `_sandbox_.registerRefer(resolver)`：注册全局引用解析器（refer://scheme/id）
      * - `_sandbox_.helpers`：Plugin 提供给 sandbox 的工具方法（sendToAgent、renders）
      * - `_sandbox_.config`：Plugin 提供给 sandbox 的初始化配置（availableLibraries、themes）
@@ -291,10 +285,6 @@ export interface SetupSandboxParams {
   remoteAgent?: RemoteAgentConfig;
   /** 消息发送者信息，注入到每条用户消息中，UI 展示时优先使用 */
   sender?: TurnSender;
-  /** 需求文档就绪回调：beautify-confirm 工具执行时触发，宿主重拉中心区文档。 */
-  onBeautifyDocReady?: () => void;
-  /** 需求变化回调：beautify-change 工具执行时触发，宿主刷新接口文档。 */
-  onBeautifyChange?: () => void;
 }
 
 // ─── 主入口 ───────────────────────────────────────────────────────────────────
@@ -304,7 +294,7 @@ export interface SetupSandboxParams {
  * 挂载 window._sandbox_（connectToAI / helpers / config）。
  */
 export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController {
-  const { requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles, skills, plugins, promptSections, tools, availableLibraries, themes, componentRuntime, disallowedDebugEnvs, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, onDisabledRequest, history, remoteAgent, sender, onBeautifyDocReady, onBeautifyChange } = params;
+  const { requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles, skills, plugins, promptSections, tools, availableLibraries, themes, componentRuntime, disallowedDebugEnvs, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, onDisabledRequest, history, remoteAgent, sender } = params;
   const resolvedConfigDirName = configDirName ?? DEFAULT_CONFIG_DIR_NAME;
   // 空数组与某些应用产生的 App 空文件组合都视为无效快照，本地与远程 Agent 均不读取。
   const syncableInitialFiles = getSyncableInitialFiles(initialFiles);
@@ -315,7 +305,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
   const agentRuntimeRefs = new Map<string, AgentRuntimeRef>();
 
   const pluginParams: PluginParams = {
-    requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles: syncableInitialFiles, skills, plugins, promptSections, tools, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, disabledHandler, history, remoteAgent, sender, onBeautifyDocReady, onBeautifyChange, agentRuntimeRefs,
+    requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles: syncableInitialFiles, skills, plugins, promptSections, tools, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, disabledHandler, history, remoteAgent, sender, agentRuntimeRefs,
   };
 
   let attachMcp: ReturnType<typeof createMcpAttach> | undefined;
@@ -364,8 +354,6 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
     unregisterRefer(scheme: string) {
       referRegistry.unregister(scheme);
     },
-
-    updateAgentStage,
 
     // ── Plugin → sandbox（方法/渲染工具）──────────────────────────────────────
     helpers: {

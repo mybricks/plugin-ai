@@ -27,10 +27,19 @@ import { ensureAIPanelOpen, ensureFocusComId } from "./utils/ensure-ai-panel-ope
 import { createDomChip } from "./utils/dom-info";
 import type { MentionProvider } from "./ui/components/types";
 import type { AttachProcessor } from "./content-limits";
+import { Tools as AgentTools } from "../../agent/src";
+import { createBeautifyConfirmTool } from "./sandbox/tools/beautify-confirm";
+import { createBeautifyChangeTool } from "./sandbox/tools/beautify-change";
 
 // ─── 工具类型重导出 ────────────────────────────────────────────────────────────
 
-export { Agent, IDBHistory, IDBSandbox, Tools } from "../../agent/src";
+export { Agent, IDBHistory, IDBSandbox } from "../../agent/src";
+/** 可由宿主按需传入 `tools` 的工具工厂；需求类工具不默认注册。 */
+export const Tools = {
+  ...AgentTools,
+  createBeautifyConfirm: createBeautifyConfirmTool,
+  createBeautifyChange: createBeautifyChangeTool,
+};
 export { CodeAgent } from "./compat-code-agent";
 export type { CompatibleCodeAgentOptions } from "./compat-code-agent";
 export { createAgentSandboxFromV1, isAgentSandbox } from "../../agent/src";
@@ -287,10 +296,6 @@ export interface PluginAIParams {
    * @param answer AI 的原始回复文本
    */
  onBackendComplete?: (answer: string) => void; 
-  /** 需求文档就绪回调：beautify-confirm 工具执行时触发，宿主重拉中心区文档（beautify 阶段）。 */
-  onBeautifyDocReady?: () => void;
-  /** 需求变化回调：beautify-change 工具执行时触发，宿主刷新接口文档。 */
-  onBeautifyChange?: () => void;
 }
 
 export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<string, any> {
@@ -332,8 +337,6 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     mcp,
     mcpConnectors,
     onBackendComplete,
-    onBeautifyDocReady,
-    onBeautifyChange,
   } = params;
 
   const resolvedConfigDirName = normalizeConfigDirName(configDirName);
@@ -361,7 +364,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
 
   if (name) context.name = name;
   (mentions ?? []).forEach((mention) => chipRegistry.register(mention.chip));
-  context.pluginParams = { name: context.name, user, onUpload: upload, onDownload: download, renderAttachmentSuffix, attachProcessors, mentions, renderHeaderExtra, mcpConnectors, onBackendComplete, onBeautifyDocReady, onBeautifyChange, history: history ?? new IDBHistory({ dbName: "@plugin-ai/plugin/messages" }) };
+  context.pluginParams = { name: context.name, user, onUpload: upload, onDownload: download, renderAttachmentSuffix, attachProcessors, mentions, renderHeaderExtra, mcpConnectors, onBackendComplete, history: history ?? new IDBHistory({ dbName: "@plugin-ai/plugin/messages" }) };
 
   // ── 调试工具：导入历史记录 ─────────────────────────────────────────────────
 
@@ -445,8 +448,6 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     history,
     remoteAgent,
     sender,
-    onBeautifyDocReady,
-    onBeautifyChange,
   });
 
   return {

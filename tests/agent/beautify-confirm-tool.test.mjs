@@ -48,50 +48,32 @@ test('execute isolates onBeautifyDocReady failures (callback error must not fail
   assert.equal(result.output, 'ok');
 });
 
-// ─── 装配链路（源码级核对，防止透传链被无意拆断） ───────────────────────────
-
-test('PluginParams declares the beautify doc-ready callback', async () => {
-  const source = await readFile(
-    new URL('../../packages/plugin/src/sandbox/connect-shared.ts', import.meta.url),
-    'utf8',
-  );
-  assert.match(source, /onBeautifyDocReady\?: \(\) => void/);
-  assert.doesNotMatch(source, /onBeautifyConfirm/, 'confirm callback removed: button backfills via renderer submit');
+test('onBeautifyConfirmed fires only when the user confirmed', async () => {
+  let confirmedCalls = 0;
+  const tool = createBeautifyConfirmTool({ onBeautifyConfirmed: () => { confirmedCalls += 1; } });
+  await tool.execute({}, { waitUIRender: async () => '用户取消了本次需求确认，暂不开始开发' });
+  await tool.execute({}, { waitUIRender: async () => null });
+  assert.equal(confirmedCalls, 0);
+  await tool.execute({}, { waitUIRender: async () => BEAUTIFY_CONFIRM_MESSAGE });
+  assert.equal(confirmedCalls, 1);
 });
 
-test('connect-remote localExecTools wires createBeautifyConfirmTool with PluginParams callbacks', async () => {
-  const source = await readFile(
-    new URL('../../packages/plugin/src/sandbox/connect-remote.ts', import.meta.url),
-    'utf8',
-  );
-  const start = source.indexOf('const localExecTools: Tool[] = [');
-  assert.ok(start > -1, 'localExecTools array must exist');
-  const end = source.indexOf('];', start);
-  const block = source.slice(start, end);
-  assert.match(block, /createBeautifyConfirmTool\(/, 'beautify-confirm tool must be assembled into localExecTools');
-  assert.match(block, /onBeautifyDocReady/);
+test('onBeautifyConfirmed failures do not fail the tool call', async () => {
+  const tool = createBeautifyConfirmTool({ onBeautifyConfirmed: () => { throw new Error('switch view failed'); } });
+  const result = await tool.execute({}, { waitUIRender: async () => BEAUTIFY_CONFIRM_MESSAGE });
+  assert.equal(result.output, BEAUTIFY_CONFIRM_MESSAGE);
 });
 
-test('setup.ts forwards the doc-ready callback from SetupSandboxParams into PluginParams', async () => {
-  const source = await readFile(
-    new URL('../../packages/plugin/src/sandbox/setup.ts', import.meta.url),
-    'utf8',
-  );
-  assert.match(source, /onBeautifyDocReady\?: \(\) => void/);
-  const start = source.indexOf('const pluginParams: PluginParams = {');
-  assert.ok(start > -1, 'pluginParams construction must exist');
-  const block = source.slice(start, source.indexOf('}', start));
-  assert.match(block, /onBeautifyDocReady/);
+// ─── 装配方式（源码级核对） ───────────────────────────
+
+const readSource = (file) => readFile(new URL(`../../packages/plugin/src/${file}`, import.meta.url), 'utf8');
+
+test('beautify tools are exported for the host to opt in', async () => {
+  const source = await readSource('index.tsx');
+  assert.match(source, /createBeautifyConfirm: createBeautifyConfirmTool/);
+  assert.match(source, /createBeautifyChange: createBeautifyChangeTool/);
 });
 
-test('pluginAI entry forwards the doc-ready callback to setupSandbox and context.pluginParams', async () => {
-  const source = await readFile(
-    new URL('../../packages/plugin/src/index.tsx', import.meta.url),
-    'utf8',
-  );
-  assert.match(source, /onBeautifyDocReady\?: \(\) => void/);
-  const start = source.indexOf('setupSandbox({');
-  assert.ok(start > -1, 'setupSandbox call must exist');
-  const block = source.slice(start, source.indexOf('})', start));
-  assert.match(block, /onBeautifyDocReady/);
+test('generic remote connection does not register beautify tools by itself', async () => {
+  assert.doesNotMatch(await readSource('sandbox/connect-remote.ts'), /Beautify/);
 });

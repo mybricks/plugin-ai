@@ -22,19 +22,33 @@ const render = (tool, ctx = { toolCallId: tool.callId }) => renderToStaticMarkup
 
 // ─── 渲染结构断言（仓内无 UI 测试基建，用 react-dom/server 直渲染出 HTML） ──
 
-test('success tool renders the confirm card with title and button', () => {
-  const html = render(makeTool());
-  assert.ok(html.includes(lang.beautifyConfirm.title()), 'card title 需求文档已生成，是否立即开发？ must render');
-  assert.ok(html.includes(lang.beautifyConfirm.confirmButton()), 'button label 立即开发 must render');
-  assert.ok(html.includes(lang.beautifyConfirm.cancel()), 'cancel button must render');
-  assert.ok(html.includes(lang.beautifyConfirm.waiting()), 'toolbar state 待确认 must render');
-  assert.ok(html.includes('<button'), 'must contain a real <button> element');
+const disabledCount = (html) => (html.match(/disabled=""/g) ?? []).length;
+
+test('pending tool (waiting for user click) renders clickable buttons', () => {
+  const html = render(makeTool({ status: 'pending', execEndTime: 0 }));
+  assert.ok(html.includes(lang.beautifyConfirm.title()));
+  assert.ok(html.includes(lang.beautifyConfirm.confirmButton()));
+  assert.ok(html.includes(lang.beautifyConfirm.cancel()));
+  assert.ok(html.includes(lang.beautifyConfirm.waiting()));
+  assert.equal(disabledCount(html), 0);
 });
 
-test('pending tool (waiting for user click) still renders the card', () => {
-  const html = render(makeTool({ status: 'pending', execEndTime: 0 }));
-  assert.ok(html.includes(lang.beautifyConfirm.title()), 'pending/waiting state must render the card title');
-  assert.ok(html.includes('<button'), 'waiting card must render the confirm button');
+test('confirmed state is derived from the tool result (survives reload)', () => {
+  const html = render(makeTool({ result: { output: '需求已确认，开始开发' } }));
+  assert.ok(html.includes(lang.beautifyConfirm.confirmed()));
+  assert.equal(disabledCount(html), 2);
+});
+
+test('cancelled state is derived from the tool result', () => {
+  const html = render(makeTool({ result: { output: '用户取消了本次需求确认，暂不开始开发' } }));
+  assert.ok(html.includes(lang.beautifyConfirm.cancelled()));
+  assert.equal(disabledCount(html), 2);
+});
+
+test('finished tool without a choice is shown as expired with disabled buttons', () => {
+  const html = render(makeTool({ result: { output: '用户尚未点击确认按钮。' } }));
+  assert.ok(html.includes(lang.beautifyConfirm.expired()));
+  assert.equal(disabledCount(html), 2);
 });
 
 test('error tool renders nothing', () => {

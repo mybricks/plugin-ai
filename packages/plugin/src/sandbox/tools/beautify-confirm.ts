@@ -14,6 +14,8 @@ export const BEAUTIFY_CANCEL_MESSAGE = "用户取消了本次需求确认，暂�
 export interface BeautifyConfirmCallbacks {
   /** 需求文档就绪：宿主重拉中心区文档（引擎侧已有该事件监听）。 */
   onBeautifyDocReady?: () => void;
+  /** 用户点了确认：宿主切到预览视图。 */
+  onBeautifyConfirmed?: () => void;
 }
 
 export function createBeautifyConfirmTool(callbacks: BeautifyConfirmCallbacks): Tool {
@@ -33,9 +35,16 @@ export function createBeautifyConfirmTool(callbacks: BeautifyConfirmCallbacks): 
         return { output: "错误：当前工具上下文不支持等待 UI 回传。" };
       }
       const confirmed = await ctx.waitUIRender<string>();
-      // wait 超时/轮终态：不 abort，提示 AI 用户尚未确认（确认按钮可一直挂着等用户）
+      // 本轮中止时拿到 null：告知 AI 用户尚未确认
       if (confirmed === null) {
         return { output: "用户尚未点击确认按钮。" };
+      }
+      if (confirmed === BEAUTIFY_CONFIRM_MESSAGE) {
+        try {
+          callbacks.onBeautifyConfirmed?.();
+        } catch (error) {
+          console.error("[plugin-ai] onBeautifyConfirmed callback failed:", error);
+        }
       }
       return { output: confirmed };
     },

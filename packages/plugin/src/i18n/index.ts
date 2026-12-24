@@ -254,6 +254,7 @@ export const lang = {
     waiting: () => i18n({ zh: "待确认", en: "Pending" }),
     confirmed: () => i18n({ zh: "已确认", en: "Confirmed" }),
     cancelled: () => i18n({ zh: "已取消", en: "Cancelled" }),
+    expired: () => i18n({ zh: "已失效", en: "Expired" }),
   },
   tool: {
     running: () => i18n({ zh: "执行中", en: "Running" }),
