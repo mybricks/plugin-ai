@@ -13,6 +13,10 @@ type ClientTool = { name: string; description?: string; parameters?: unknown; va
 type ClientToolDefinition = { name: string; description?: string; inputSchema?: unknown };
 type ScopedTool = ClientToolDefinition & { privateTool?: ClientTool };
 type ToolAgent = { locale?: string; initializePlugins?: () => Promise<unknown>; getTools?: () => ClientTool[]; getToolDefinitions?: () => Promise<ClientToolDefinition[]>; callTool?: (name: string, input: unknown) => Promise<unknown>; getResources?: () => Promise<Array<{ name: string; path: string; text: string }>>; _getPluginResources?: () => { skills: SkillFile[]; subAgents?: SubAgentConfig[] } };
+export type SkillAgent = {
+  onSave?: () => Promise<string>;
+  onExport?: (input: { kind: 'source' | 'compiled'; conversationId: string }) => Promise<string>;
+};
 const excluded = (name: string) => name === 'init-project' || name === 'ask_questions' || /sub[-_]?agent/i.test(name) || name.startsWith('__');
 const READ_SUB_AGENT_PROMPT = 'read-sub-agent-prompt';
 const promptUsage = '获取子Agent 提示词，请直接使用提示词，防止重复打开连接器，不建议真的启动子 Agent 来使用。';
@@ -32,7 +36,7 @@ function formatSubAgentTools(tools: ScopedTool[]): string {
 }
 
 /** Independent transport for exposing the current designer's tools. */
-export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }, hooks?: AgentHooks): () => void {
+export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: SkillAgent, hooks?: AgentHooks): () => void {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new Error('clientConnect.port must be an integer between 1 and 65535');
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -155,7 +159,8 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
       ws.onopen = () => {
         const url = new URL(window.location.href);
         url.searchParams.delete('connectTo');
-        ws.send(JSON.stringify({ type: 'register', tools, page: { url: url.href, title: document.title } }));
+        // 导出不进工具目录；连接器靠能力标记识别尚未升级或不支持导出的设计器。
+        ws.send(JSON.stringify({ type: 'register', tools, page: { url: url.href, title: document.title }, ...(skillAgent?.onExport ? { canExport: true } : {}) }));
         indicator.show();
         updateConnectionState({ status: 'connected' });
       };
@@ -196,6 +201,10 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
               if (!skillAgent?.onSave) throw new Error('当前设计器不支持保存');
               result = await skillAgent.onSave();
               if (typeof result !== 'string') throw new Error('保存结果格式无效');
+            }
+            else if (message.type === 'export') {
+              if (!skillAgent?.onExport) throw new Error('当前设计器不支持导出');
+              result = await skillAgent.onExport(message.input);
             }
             else if (message.type === 'snapshot') {
               if (!getSnapshot) throw new Error('当前设计器不支持获取保存快照');
@@ -258,7 +267,7 @@ export function getClientConnectPort(): number | undefined {
 
 // 每个页面只维护当前设计器的连接。
 let stopCurrentClient: (() => void) | undefined;
-export function connectCurrentClient(port: number, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: { onSave?: () => Promise<string> }, hooks?: AgentHooks): () => void {
+export function connectCurrentClient(port: number, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: SkillAgent, hooks?: AgentHooks): () => void {
   stopCurrentClient?.();
   const stopConnection = connectClient({ port }, agent, ready, getGuide, getSnapshot, skillAgent, hooks);
   const stop = () => {

@@ -16,7 +16,7 @@ import { createUnderstandAnyCorePlugin } from "../../kit/src/plugins/understand-
 import { context } from "./context";
 import { lang } from "./i18n";
 import { setupSandbox } from "./sandbox";
-import { getClientConnectPort } from "./client-connect";
+import { getClientConnectPort, type SkillAgent } from "./client-connect";
 import { createClientAgent } from "./client-connect/client-agent";
 import { isCustomAgent } from "./agent-selection";
 import { chipRegistry } from "./sandbox/setup";
@@ -159,7 +159,7 @@ export interface PluginAIParams {
   createAgent?: import("./sandbox/connect-shared").CreateAgent;
   getDesignerSnapshot?: () => Promise<unknown>;
   /** 宿主提供给 Skill Agent 的能力。 */
-  skillAgent?: { onSave?: () => Promise<string> };
+  skillAgent?: SkillAgent;
   name?: string;
   user?: { name?: string; avatar?: string };
   /** 插件命名空间，用于隔离多实例的 agent 存储和队列，必填 */

@@ -1,6 +1,6 @@
 import React from "react";
 import { isCustomAgent } from "../agent-selection";
-import { connectCurrentClient } from "../client-connect";
+import { connectCurrentClient, type SkillAgent } from "../client-connect";
 import { buildDesignerDevelopmentContext } from "./development-context";
 import {
   createAgentSandboxFromV1,
@@ -243,7 +243,7 @@ declare global {
 export interface SetupSandboxParams {
   clientConnectPort?: number;
   getDesignerSnapshot?: () => Promise<unknown>;
-  skillAgent?: { onSave?: () => Promise<string> };
+  skillAgent?: SkillAgent;
   createAgent?: import("./connect-shared").CreateAgent;
   requestAsStream: RequestAsStreamFn;
   /** 该 plugin 实例的模型路由命名空间；模型选择按 agentKey 在其内部隔离。 */
