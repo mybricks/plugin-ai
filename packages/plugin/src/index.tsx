@@ -513,7 +513,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
             renderMessageBox(params?: { close?: () => void }) {
               return <ComChatFocusView onSent={() => params?.close?.()} />;
             },
-            focus(params: AiServiceFocusParams) {
+            focus(params?: AiServiceFocusParams) {
               console.log('focus:params', params)
               if (componentRuntime?.mode === 'local-iframe') {
                 const ele = params?.focusArea?.ele
@@ -527,15 +527,15 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
                 }
               }
 
-              // TODO：没comId的，都是没用的聚焦，兼容下这种情况，不要写进去
+              // 兼容设计器传入只有 pageId 的无效聚焦。
               if (!params?.comId && params?.pageId) {
                 console.warn("Invalid focus params");
                 return
               }
 
-              // TODO：没params的，都是没用的聚焦
               if (!params) {
-                console.warn("Invalid focus params");
+                context.defaultFocusContentSuppressed = true;
+                context.events.emit("syncDefaultFocusContent");
                 return;
               }
 
@@ -548,8 +548,13 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
                 }
               }
 
-              const currentFocus = params ?? undefined;
+              const currentFocus = params;
+              const restoreDefaultFocusContent = context.defaultFocusContentSuppressed;
+              context.defaultFocusContentSuppressed = false;
               if (isSameAiFocus(context.currentFocus, currentFocus)) {
+                if (restoreDefaultFocusContent) {
+                  context.events.emit("syncDefaultFocusContent", currentFocus);
+                }
                 return;
               }
 

@@ -52,6 +52,8 @@ class Context {
 
   /** 当前聚焦元素 */
   currentFocus?: AiServiceFocusParams;
+  /** 画布失焦时保留对话目标，暂停写入输入框的默认引用。 */
+  defaultFocusContentSuppressed = false;
 
   /** plugin 初始化参数 */
   pluginParams: any = {};

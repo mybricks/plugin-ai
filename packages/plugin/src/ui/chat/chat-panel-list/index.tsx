@@ -63,17 +63,9 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
   const currentComIdRef = useRef<string | undefined>(undefined);
   const appendFocusChipTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => {
-    currentComIdRef.current = currentComId;
-  }, [currentComId]);
-
-  const handleFocus = useCallback((focus: any) => {
-    if (!focus) {
-      setCurrentComId(undefined);
-      return;
-    }
-
+  const handleFocus = useCallback((focus: AiServiceFocusParams) => {
     const comId: string = focus.comId ?? focus.pageId ?? "global";
+    currentComIdRef.current = comId;
     setCurrentComId(comId);
     setInstances((prev) => {
       const existing = prev.find((inst) => inst.comId === comId);
@@ -89,6 +81,7 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
 
   const ensureInstance = useCallback((comId: string, focus?: any) => {
     const focusSnapshot = focus ?? { comId };
+    currentComIdRef.current = comId;
     setCurrentComId(comId);
     setInstances((prev) => {
       const existing = prev.find((inst) => inst.comId === comId);
@@ -101,14 +94,17 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
     });
   }, []);
 
-  const appendFocusChipIfNeeded = useCallback((focus: AiServiceFocusParams) => {
+  const cancelFocusChipSync = useCallback(() => {
+    clearTimeout(appendFocusChipTimerRef.current);
+    appendFocusChipTimerRef.current = undefined;
+  }, []);
+
+  const appendFocusChipIfNeeded = useCallback((focus: AiServiceFocusParams, defaultOnly = false) => {
     const comId = focus.comId ?? focus.pageId ?? currentComIdRef.current;
     const ele = focus.focusArea?.ele;
     if (!comId) return;
 
-    if (appendFocusChipTimerRef.current) {
-      clearTimeout(appendFocusChipTimerRef.current);
-    }
+    cancelFocusChipSync();
 
     appendFocusChipTimerRef.current = setTimeout(() => {
       const panel = panelRefs.current.get(comId);
@@ -144,7 +140,7 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
 
       // editor 有用户内容时，仅在可见状态追加普通 dom chip。隐藏期间保留草稿，
       // 不因 focus 在末尾累计 chip。
-      if (!panel.canAppendInput()) return;
+      if (defaultOnly || !panel.canAppendInput()) return;
 
       // editor 有内容：走原有逻辑，追加普通 dom chip（不重复追加相同元素）
       if (isLastSegmentSameDomChip(message, input?.chips, ele)) return;
@@ -154,12 +150,14 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
         meta: { chips: [chip] },
       });
     }, 120);
-  }, []);
+  }, [cancelFocusChipSync]);
 
   useEffect(() => {
     if (context.currentFocus) {
       handleFocus(context.currentFocus);
-      appendFocusChipIfNeeded(context.currentFocus);
+      if (!context.defaultFocusContentSuppressed) {
+        appendFocusChipIfNeeded(context.currentFocus);
+      }
     } else {
       const fallbackComId = context.getFallbackAgentComId();
       if (fallbackComId) {
@@ -167,10 +165,29 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
       }
     }
 
-    const unFocus = context.events.on("focus", (focus: AiServiceFocusParams) => {
+    const syncDefaultFocusContent = (focus?: AiServiceFocusParams) => {
+      if (focus) {
+        handleFocus(focus);
+        appendFocusChipIfNeeded(focus, true);
+        return;
+      }
+
+      cancelFocusChipSync();
+      const comId = currentComIdRef.current;
+      const panel = comId ? panelRefs.current.get(comId) : undefined;
+      if (panel && matchDefaultDomFocusContent(panel.getInput())) {
+        panel.clearFocusContent();
+      }
+    };
+    const unFocus = context.events.on("focus", (focus?: AiServiceFocusParams) => {
+      if (!focus) {
+        syncDefaultFocusContent();
+        return;
+      }
       handleFocus(focus);
       appendFocusChipIfNeeded(focus);
     });
+    const unSyncDefaultFocusContent = context.events.on("syncDefaultFocusContent", syncDefaultFocusContent);
     const unAgentComId = context.events.on("agentComId", (comId: string) => {
       setAgentRevision((revision) => revision + 1);
       if (!context.currentFocus && !currentComIdRef.current) {
@@ -212,15 +229,14 @@ const ChatPanelList = ({ user, copilot, onUpload, title, size = "small", classNa
 
     return () => {
       unFocus();
+      unSyncDefaultFocusContent();
       unAgentComId();
       unDisplay();
       unAppendInput();
-      if (appendFocusChipTimerRef.current) {
-        clearTimeout(appendFocusChipTimerRef.current);
-      }
+      cancelFocusChipSync();
       context.registerInputGetter(undefined);
     };
-  }, [handleFocus, appendFocusChipIfNeeded, ensureInstance]);
+  }, [handleFocus, appendFocusChipIfNeeded, cancelFocusChipSync, ensureInstance]);
 
   return (
     <div className={classNames(css["chat-panel-list"], css[`size-${size}`], className)} style={style}>

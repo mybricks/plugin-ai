@@ -123,8 +123,15 @@ const ChatStartView = ({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const syncFocus = (focus?: AiServiceFocusParams) => {
       if (timer) clearTimeout(timer);
-      const focusId = focus?.comId ?? focus?.pageId;
-      if (focus && (!focusId || context.resolveAgentKey(focusId) !== context.resolveAgentKey(comId))) {
+      if (!focus) {
+        const sender = senderRef.current;
+        if (sender && matchDefaultDomFocusContent(sender.getInput())) {
+          sender.clearFocusContent();
+        }
+        return;
+      }
+      const focusId = focus.comId ?? focus.pageId;
+      if (!focusId || context.resolveAgentKey(focusId) !== context.resolveAgentKey(comId)) {
         return;
       }
       timer = setTimeout(() => {
@@ -132,7 +139,7 @@ const ChatStartView = ({
         if (!sender?.canSyncFocusContent()) return;
         const input = sender.getInput();
         if (input.message.trim() && !matchDefaultDomFocusContent(input)) return;
-        if (!focus?.focusArea?.ele) {
+        if (!focus.focusArea?.ele) {
           sender.clearFocusContent();
           return;
         }
@@ -145,11 +152,13 @@ const ChatStartView = ({
       }, 120);
     };
 
-    syncFocus(context.currentFocus);
+    syncFocus(context.defaultFocusContentSuppressed ? undefined : context.currentFocus);
     const unsubscribe = context.events.on("focus", syncFocus);
+    const unsubscribeDefaultFocus = context.events.on("syncDefaultFocusContent", syncFocus);
     return () => {
       if (timer) clearTimeout(timer);
       unsubscribe();
+      unsubscribeDefaultFocus();
     };
   }, [comId, hasConversation, chatAgent.isDisabled, contextDisabled, historyBlocked]);
 
