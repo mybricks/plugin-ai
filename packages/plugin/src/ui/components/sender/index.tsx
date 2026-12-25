@@ -8,6 +8,7 @@ import type { Attachment as AttachmentItem } from "../attachments";
 import type { Attachments, MentionProvider } from "../types";
 import { ChatMode, type ChatModeType } from "../chat-mode";
 import { ModelSelector } from "../model-selector";
+import { renderUserTextWithChips } from "../message-text";
 import type { ModelSelectorProps } from "../model-selector";
 import type { QueueItem } from "../../../context/queue";
 import { context } from "../../../context";
@@ -181,7 +182,9 @@ export const PendingQueue = ({
                   </span>
                 </span>
               )}
-              <span className={css.pendingQueueMsg}>{item.message || lang.sender.message(index + 1)}</span>
+              <span className={css.pendingQueueMsg}>
+                {renderUserTextWithChips(item.message || lang.sender.message(index + 1), item.params.meta?.chips ?? item.params.chips)}
+              </span>
               {item.attachments && item.attachments.length > 0 && (
                 <span className={css.pendingQueueBadge}>{lang.sender.attachments(item.attachments.length)}</span>
               )}
@@ -1616,7 +1619,7 @@ const Sender = forwardRef<SenderRef, SenderProps>((props, ref) => {
     setAttachments(item.attachments || []);
     appendInput({
       message: item.message || "",
-      meta: { chips: item.params?.chips || [] }
+      meta: { chips: item.params.meta?.chips ?? item.params.chips }
     });
   }, [onRemoveFromQueue, clearEditorContent, appendInput]);
 

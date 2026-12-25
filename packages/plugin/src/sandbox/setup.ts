@@ -416,7 +416,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
                 ...(requestParams.meta ? { meta: requestParams.meta } : {}),
               }));
             },
-            { message: params.message, attachments: params.attachments ?? [], ...(params.extra ? { extra: params.extra } : {}), ...(params.mode ? { mode: params.mode } : {}) }
+            { ...params, attachments: params.attachments ?? [] }
           );
         });
       },

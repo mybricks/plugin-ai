@@ -1,4 +1,5 @@
 import { AbortError } from "./../../../agent/src/errors";
+import type { ChatChipInstance } from "../../../agent/src/chip";
 import type { DisabledHandler } from "../disabled-handler";
 import { lang } from "../i18n";
 import {
@@ -13,6 +14,8 @@ export interface AIRequestParams {
   message?: string;
   attachments?: any[];
   focus?: any;
+  meta?: Record<string, unknown> & { chips?: ChatChipInstance[] };
+  chips?: ChatChipInstance[];
   [key: string]: any;
 }
 

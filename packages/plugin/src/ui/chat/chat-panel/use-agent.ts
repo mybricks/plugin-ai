@@ -200,17 +200,22 @@ function useAgentSession({ agent, disabled = false, onTurnStart, onTurnEnd, reso
   const send = useCallback<SenderProps["onSend"]>((sendMessage) => {
     const { message, attachments, chips, mode } = sendMessage;
     if (!agent) return;
-    const meta = chips?.length ? { chips } : undefined;
+    const params = {
+      message,
+      attachments,
+      ...(mode ? { mode } : {}),
+      ...(chips?.length ? { meta: { chips } } : {}),
+    };
     if (isCustomAgent(context.pluginParams.createAgent)) {
       if (context.aiQueue.blockIfDisabled(agent)) return;
-      return agent.requestAI(chipRegistry.formatRequestParams({ message, attachments, ...(mode ? { mode } : {}), ...(meta ? { meta } : {}) }));
+      return agent.requestAI(chipRegistry.formatRequestParams(params));
     }
     context.aiQueue.send(
       agent,
       async () => {
-        await agent.requestAI(chipRegistry.formatRequestParams({ message, attachments, ...(mode ? { mode } : {}), ...(meta ? { meta } : {}) }));
+        await agent.requestAI(chipRegistry.formatRequestParams(params));
       },
-      { message, attachments }
+      params
     );
   }, [agent]);
 
