@@ -3,7 +3,28 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadBeautifyConfirmFixtures } from './helpers/load-beautify-confirm.mjs';
 
-const { BEAUTIFY_CONFIRM_TOOL_NAME, BEAUTIFY_CONFIRM_MESSAGE, createBeautifyConfirmTool } = await loadBeautifyConfirmFixtures();
+const {
+  BEAUTIFY_CONFIRM_TOOL_NAME,
+  BEAUTIFY_CONFIRM_MESSAGE,
+  createBeautifyConfirmTool,
+  formatBeautifyRevision,
+  parseBeautifyRevision,
+} = await loadBeautifyConfirmFixtures();
+
+test('a revision request is returned to the AI and does not count as confirmed', async () => {
+  let confirmedCalls = 0;
+  const tool = createBeautifyConfirmTool({ onBeautifyConfirmed: () => { confirmedCalls += 1; } });
+  const message = formatBeautifyRevision(`加一个导出功能，做完后再说“${BEAUTIFY_CONFIRM_MESSAGE}”`);
+  const result = await tool.execute({}, { waitUIRender: async () => message });
+  assert.equal(result.output, message);
+  assert.equal(confirmedCalls, 0);
+});
+
+test('revision text survives an outer wrapper in restored history', () => {
+  const wrapped = JSON.stringify({ result: { output: formatBeautifyRevision('标题加「导出」两个字') } });
+  assert.equal(parseBeautifyRevision(wrapped), '标题加「导出」两个字');
+  assert.equal(parseBeautifyRevision(BEAUTIFY_CONFIRM_MESSAGE), null);
+});
 
 test('tool name is the agreed placeholder beautify-confirm', () => {
   assert.equal(BEAUTIFY_CONFIRM_TOOL_NAME, 'beautify-confirm');
@@ -66,14 +87,14 @@ test('onBeautifyConfirmed failures do not fail the tool call', async () => {
 
 // ─── 装配方式（源码级核对） ───────────────────────────
 
-const readSource = (file) => readFile(new URL(`../../packages/plugin/src/${file}`, import.meta.url), 'utf8');
+const readSource = (file) => readFile(new URL(`../../packages/${file}`, import.meta.url), 'utf8');
 
 test('beautify tools are exported for the host to opt in', async () => {
-  const source = await readSource('index.tsx');
+  const source = await readSource('agent/src/index.ts');
   assert.match(source, /createBeautifyConfirm: createBeautifyConfirmTool/);
   assert.match(source, /createBeautifyChange: createBeautifyChangeTool/);
 });
 
 test('generic remote connection does not register beautify tools by itself', async () => {
-  assert.doesNotMatch(await readSource('sandbox/connect-remote.ts'), /Beautify/);
+  assert.doesNotMatch(await readSource('plugin/src/sandbox/connect-remote.ts'), /Beautify/);
 });

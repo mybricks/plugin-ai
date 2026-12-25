@@ -1,4 +1,4 @@
-import type { Tool } from "../../../../agent/src";
+import type { Tool } from "../../types";
 
 /**
  * 创建「需求变化」工具。

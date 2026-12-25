@@ -26,9 +26,9 @@ import {
   USE_SKILL_TOOL_NAME,
   BASH_TOOL_NAME,
   ASK_QUESTIONS_TOOL_NAME,
+  BEAUTIFY_CONFIRM_TOOL_NAME,
 } from "../../../../../../agent/src";
 import { CHECK_STATUS_TOOL_NAME } from "../../../../sandbox/tools/check-status";
-import { BEAUTIFY_CONFIRM_TOOL_NAME } from "../../../../sandbox/tools/beautify-confirm";
 import { INIT_PROJECT_TOOL_NAME } from "../../../../../../agent/src/code-agent/tools";
 import { ReadFileRenderer } from "./built-ins/read-file";
 import { WriteFileRenderer } from "./built-ins/write-file";

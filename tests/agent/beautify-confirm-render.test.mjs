@@ -51,6 +51,18 @@ test('finished tool without a choice is shown as expired with disabled buttons',
   assert.equal(disabledCount(html), 2);
 });
 
+test('requirement input is only offered while waiting', () => {
+  assert.match(render(makeTool({ status: 'pending', execEndTime: 0 })), /<input/);
+  assert.doesNotMatch(render(makeTool({ result: { output: '需求已确认，开始开发' } })), /<input/);
+});
+
+test('submitted revision is shown after reload', () => {
+  const html = render(makeTool({ result: { output: '用户暂不开始开发，要求修改需求：「增加导出功能」' } }));
+  assert.ok(html.includes(lang.beautifyConfirm.revised()));
+  assert.ok(html.includes('增加导出功能'));
+  assert.equal(disabledCount(html), 2);
+});
+
 test('error tool renders nothing', () => {
   const html = render(makeTool({ status: 'error' }));
   assert.equal(html, '');

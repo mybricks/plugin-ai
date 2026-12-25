@@ -3,18 +3,24 @@ import { createPortal } from "react-dom";
 import type { ToolRecord, ToolRendererContext } from "../index";
 import { useChatPanel } from "../../../chat-panel/context";
 import { lang } from "../../../../../i18n";
-import { BEAUTIFY_CONFIRM_MESSAGE, BEAUTIFY_CANCEL_MESSAGE } from "../../../../../sandbox/tools/beautify-confirm";
+import {
+  BEAUTIFY_CONFIRM_MESSAGE,
+  BEAUTIFY_CANCEL_MESSAGE,
+  formatBeautifyRevision,
+  parseBeautifyRevision,
+} from "../../../../../../../agent/src/tools/beautify-confirm";
 import css from "../render.less";
 
 /**
- * 「需求确认」卡片（ask-questions 同款交互）：工具 waitUIRender 阻塞等待，点击确认/取消后 ctx.submit 回填
- * 文案（作为工具结果返回 AI）。
+ * 「需求确认」卡片（ask-questions 同款交互）：工具 waitUIRender 阻塞等待，确认/取消/提交修改意见后 ctx.submit
+ * 回填文案（作为工具结果返回 AI）。
  * 等待期间（pending）portal 到输入框上方的阻塞挂载点（blockingToolSlot）并禁用输入框，完成后回消息流。
  * 确认/取消态优先从工具结果推导，历史重载后仍然正确。
  */
 export function BeautifyConfirmRenderer(tool: ToolRecord, { submit }: ToolRendererContext) {
   const [localChoice, setLocalChoice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [draft, setDraft] = useState("");
   // 工具 waitUIRender 阻塞期间 status 一直是 pending：此时渲染可交互卡片
   const waitingForConfirm = tool.status === "pending";
 
@@ -32,16 +38,21 @@ export function BeautifyConfirmRenderer(tool: ToolRecord, { submit }: ToolRender
 
   // 历史记录只还原 output 文本，用 includes 兼容外层包装
   const answer = localChoice ?? String(tool.result?.output ?? "");
-  const confirmed = answer.includes(BEAUTIFY_CONFIRM_MESSAGE);
-  const cancelled = answer.includes(BEAUTIFY_CANCEL_MESSAGE);
-  const settled = !waitingForConfirm || confirmed || cancelled;
-  const stateText = confirmed
-    ? lang.beautifyConfirm.confirmed()
-    : cancelled
-      ? lang.beautifyConfirm.cancelled()
-      : waitingForConfirm
-        ? lang.beautifyConfirm.waiting()
-        : lang.beautifyConfirm.expired();
+  // 先认修改意见：用户原话里可能恰好带有确认/取消的文案
+  const revision = parseBeautifyRevision(answer);
+  const confirmed = revision === null && answer.includes(BEAUTIFY_CONFIRM_MESSAGE);
+  const cancelled = revision === null && answer.includes(BEAUTIFY_CANCEL_MESSAGE);
+  const settled = !waitingForConfirm || confirmed || cancelled || revision !== null;
+  const stateText = revision !== null
+    ? lang.beautifyConfirm.revised()
+    : confirmed
+      ? lang.beautifyConfirm.confirmed()
+      : cancelled
+        ? lang.beautifyConfirm.cancelled()
+        : waitingForConfirm
+          ? lang.beautifyConfirm.waiting()
+          : lang.beautifyConfirm.expired();
+  const draftText = draft.trim();
 
   const handleChoose = async (message: string) => {
     if (settled || submitting) return;
@@ -54,6 +65,10 @@ export function BeautifyConfirmRenderer(tool: ToolRecord, { submit }: ToolRender
     }
   };
 
+  // 输入框有内容时主按钮变为「提交修改」，避免误点开发而丢掉已输入的意见
+  const handlePrimary = () =>
+    handleChoose(draftText ? formatBeautifyRevision(draftText) : BEAUTIFY_CONFIRM_MESSAGE);
+
   const card = (
     <div className={`${css["ask-question-card"]} ${waitingForConfirm && blockingToolTarget ? css["ask-question-card-in-sender"] : ""}`}>
       <div className={css["ask-question-toolbar"]}>
@@ -62,6 +77,27 @@ export function BeautifyConfirmRenderer(tool: ToolRecord, { submit }: ToolRender
           {stateText}
         </span>
       </div>
+      {!settled && (
+        <div className={css["ask-question-revision"]}>
+          <input
+            aria-label={lang.beautifyConfirm.revisionPlaceholder()}
+            className={css["ask-question-other-input"]}
+            value={draft}
+            placeholder={lang.beautifyConfirm.revisionPlaceholder()}
+            disabled={submitting}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              // 中文输入法选词时的回车不提交
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && draftText) handlePrimary();
+            }}
+          />
+        </div>
+      )}
+      {revision !== null && (
+        <div className={css["ask-question-result"]}>
+          <strong>{revision}</strong>
+        </div>
+      )}
       <div className={css["ask-question-actions"]}>
         <button
           type="button"
@@ -75,9 +111,9 @@ export function BeautifyConfirmRenderer(tool: ToolRecord, { submit }: ToolRender
           type="button"
           className={css["ask-question-submit"]}
           disabled={settled || submitting}
-          onClick={() => handleChoose(BEAUTIFY_CONFIRM_MESSAGE)}
+          onClick={handlePrimary}
         >
-          {lang.beautifyConfirm.confirmButton()}
+          {draftText && !settled ? lang.beautifyConfirm.submitRevision() : lang.beautifyConfirm.confirmButton()}
         </button>
       </div>
     </div>

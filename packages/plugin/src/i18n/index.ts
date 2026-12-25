@@ -255,6 +255,9 @@ export const lang = {
     confirmed: () => i18n({ zh: "已确认", en: "Confirmed" }),
     cancelled: () => i18n({ zh: "已取消", en: "Cancelled" }),
     expired: () => i18n({ zh: "已失效", en: "Expired" }),
+    revisionPlaceholder: () => i18n({ zh: "还想调整需求？输入后回车提交", en: "Want changes? Type them and press Enter" }),
+    submitRevision: () => i18n({ zh: "提交修改", en: "Submit changes" }),
+    revised: () => i18n({ zh: "已提交修改", en: "Changes submitted" }),
   },
   tool: {
     running: () => i18n({ zh: "执行中", en: "Running" }),

@@ -1,4 +1,5 @@
-import type { Tool, ToolExecutionContext } from "../../../../agent/src/types";
+import type { Tool, ToolExecutionContext } from "../../types";
+import { BEAUTIFY_CHANGE_TOOL_NAME } from "../beautify-change";
 
 /**
  * 创建「需求确认」工具（ask-questions 同款 waitUIRender 模式）。
@@ -11,6 +12,20 @@ export const BEAUTIFY_CONFIRM_TOOL_NAME = "beautify-confirm";
 export const BEAUTIFY_CONFIRM_MESSAGE = "需求已确认，开始开发";
 export const BEAUTIFY_CANCEL_MESSAGE = "用户取消了本次需求确认，暂不开始开发";
 
+const REVISION_PREFIX = "用户暂不开始开发，要求修改需求：「";
+
+/** 用「」包住用户原话：历史记录即使带外层包装，也能准确取回 */
+export function formatBeautifyRevision(text: string): string {
+  return `${REVISION_PREFIX}${text}」`;
+}
+
+/** 从工具结果里取回用户的修改意见；不是修改请求则返回 null */
+export function parseBeautifyRevision(output: string): string | null {
+  const start = output.indexOf(REVISION_PREFIX);
+  const end = output.lastIndexOf("」");
+  return start < 0 || end < start ? null : output.slice(start + REVISION_PREFIX.length, end);
+}
+
 export interface BeautifyConfirmCallbacks {
   /** 需求文档就绪：宿主重拉中心区文档（引擎侧已有该事件监听）。 */
   onBeautifyDocReady?: () => void;
@@ -21,8 +36,9 @@ export interface BeautifyConfirmCallbacks {
 export function createBeautifyConfirmTool(callbacks: BeautifyConfirmCallbacks): Tool {
   return {
     name: BEAUTIFY_CONFIRM_TOOL_NAME,
-    description: `当需求尚未确认（仍在需求阶段）时调用本工具，在对话流中向用户展示「需求确认」按钮并阻塞等待用户点击。
-需求已确认并进入开发阶段后不要再调用本工具（当前处于什么阶段由你自行查询判断）。用户点击后本工具返回用户确认消息。`,
+    description: `当需求尚未确认（仍在需求阶段）时调用本工具，在对话流中向用户展示「需求确认」卡片并阻塞等待用户操作。
+需求已确认并进入开发阶段后不要再调用本工具（当前处于什么阶段由你自行查询判断）。用户操作后本工具返回确认、取消或修改意见。
+若返回的是修改需求的意见：按意见修改需求文档，改完调用 ${BEAUTIFY_CHANGE_TOOL_NAME}，再次调用本工具请用户确认。`,
     parameters: { type: "object", properties: {} },
     async execute(_params: any, ctx?: ToolExecutionContext) {
       // 文档已出：通知宿主重拉中心区文档；刷新失败只记日志，不阻断确认按钮展示。

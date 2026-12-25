@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const TOOL = path.resolve('packages/plugin/src/sandbox/tools/beautify-confirm.ts');
+const TOOL = path.resolve('packages/agent/src/tools/beautify-confirm/index.ts');
 const RENDERER = path.resolve('packages/plugin/src/ui/chat/messages/tool-renders/built-ins/beautify-confirm.tsx');
 
 // Bundle the working-tree source in a temporary module, without relying on dist.
@@ -21,7 +21,7 @@ export async function loadBeautifyConfirmFixtures() {
         load(id) {
           if (id === '\0beautify-confirm-test-entry') {
             return [
-              `export { BEAUTIFY_CONFIRM_TOOL_NAME, BEAUTIFY_CONFIRM_MESSAGE, createBeautifyConfirmTool } from ${JSON.stringify(TOOL)};`,
+              `export { BEAUTIFY_CONFIRM_TOOL_NAME, BEAUTIFY_CONFIRM_MESSAGE, createBeautifyConfirmTool, formatBeautifyRevision, parseBeautifyRevision } from ${JSON.stringify(TOOL)};`,
               `export { BeautifyConfirmRenderer } from ${JSON.stringify(RENDERER)};`,
               `export { lang } from ${JSON.stringify(path.resolve('packages/plugin/src/i18n/index.ts'))};`,
             ].join('');

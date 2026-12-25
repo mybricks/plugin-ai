@@ -107,6 +107,16 @@ export type { WebFetchConfig } from "./tools/web-fetch";
 export { WEB_FETCH_TOOL_NAME } from "./tools/web-fetch";
 export type { AskQuestionsParams, AskQuestionsQuestion, AskQuestionsOption, AskQuestionsAnswers } from "./tools/ask-questions";
 export { ASK_QUESTIONS_TOOL_NAME } from "./tools/ask-questions";
+import { createBeautifyConfirmTool } from "./tools/beautify-confirm";
+import { createBeautifyChangeTool } from "./tools/beautify-change";
+export {
+  BEAUTIFY_CONFIRM_TOOL_NAME,
+  BEAUTIFY_CONFIRM_MESSAGE,
+  BEAUTIFY_CANCEL_MESSAGE,
+} from "./tools/beautify-confirm";
+export type { BeautifyConfirmCallbacks } from "./tools/beautify-confirm";
+export { BEAUTIFY_CHANGE_TOOL_NAME } from "./tools/beautify-change";
+export type { BeautifyChangeCallbacks } from "./tools/beautify-change";
 
 export const Tools = {
   /**
@@ -131,4 +141,7 @@ export const Tools = {
    * Agent 会自动维护运行期通信通道；调用方只需自行提供 renderer。
    */
   createAskQuestions: createAskQuestionsTool,
+  /** 需求确认卡片与需求变化通知；需宿主按需传入，不默认注册。 */
+  createBeautifyConfirm: createBeautifyConfirmTool,
+  createBeautifyChange: createBeautifyChangeTool,
 } as const;

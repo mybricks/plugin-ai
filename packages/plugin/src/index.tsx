@@ -27,19 +27,10 @@ import { ensureAIPanelOpen, ensureFocusComId } from "./utils/ensure-ai-panel-ope
 import { createDomChip } from "./utils/dom-info";
 import type { MentionProvider } from "./ui/components/types";
 import type { AttachProcessor } from "./content-limits";
-import { Tools as AgentTools } from "../../agent/src";
-import { createBeautifyConfirmTool } from "./sandbox/tools/beautify-confirm";
-import { createBeautifyChangeTool } from "./sandbox/tools/beautify-change";
 
 // ─── 工具类型重导出 ────────────────────────────────────────────────────────────
 
-export { Agent, IDBHistory, IDBSandbox } from "../../agent/src";
-/** 可由宿主按需传入 `tools` 的工具工厂；需求类工具不默认注册。 */
-export const Tools = {
-  ...AgentTools,
-  createBeautifyConfirm: createBeautifyConfirmTool,
-  createBeautifyChange: createBeautifyChangeTool,
-};
+export { Agent, IDBHistory, IDBSandbox, Tools } from "../../agent/src";
 export { CodeAgent } from "./compat-code-agent";
 export type { CompatibleCodeAgentOptions } from "./compat-code-agent";
 export { createAgentSandboxFromV1, isAgentSandbox } from "../../agent/src";
