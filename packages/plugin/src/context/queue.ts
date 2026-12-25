@@ -24,6 +24,44 @@ export interface QueueItem {
   runFn: () => Promise<void>;
 }
 
+export type AgentTaskStatus = "queued" | "running" | "finished" | "removed";
+
+export interface AgentTaskHandle {
+  /** Immediately emits the current status, then emits subsequent changes. */
+  subscribe(listener: (status: AgentTaskStatus) => void): () => void;
+}
+
+type UpdateTaskStatus = (status: AgentTaskStatus) => void;
+
+function createTaskHandle() {
+  let status: AgentTaskStatus = "queued";
+  const listeners = new Set<(status: AgentTaskStatus) => void>();
+  const handle: AgentTaskHandle = {
+    subscribe(listener) {
+      if (status === "queued" || status === "running") listeners.add(listener);
+      listener(status);
+      return () => { listeners.delete(listener); };
+    },
+  };
+  const updateStatus: UpdateTaskStatus = (next) => {
+    status = next;
+    const subscribers = [...listeners];
+    if (next === "finished" || next === "removed") listeners.clear();
+    for (const listener of subscribers) {
+      try {
+        listener(next);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  };
+  return { handle, updateStatus };
+}
+
+interface QueuedTask extends QueueItem {
+  updateStatus: UpdateTaskStatus;
+}
+
 export interface AgentQueueState {
   running: boolean;
   /** 正在执行的 turn；用于把运行阶段文案对应到正确的消息气泡。 */
@@ -46,7 +84,7 @@ interface QueueEntry {
   unsubscribeRuntime: () => void;
   requestRunning: boolean;
   agentState: AgentRuntimeState;
-  queue: QueueItem[];
+  queue: QueuedTask[];
 }
 
 /** 统一本地与远程 Agent 运行态的前端请求队列。 */
@@ -89,22 +127,24 @@ export class AgentQueue {
     agent: RuntimeAgent,
     runFn: () => Promise<void>,
     params: AIRequestParams,
-  ) {
+  ): AgentTaskHandle | undefined {
     if (this.blockIfDisabled(agent)) return;
     const entry = this.ensureEntry(agent);
-    if (this.isRunning(entry)) {
-      const item: QueueItem = {
+    const { handle, updateStatus } = createTaskHandle();
+    if (this.isRunning(entry) || entry.queue.length > 0) {
+      entry.queue.push({
         id: `q-${++this.idCounter}`,
         message: params.message ?? "",
         attachments: params.attachments,
         params,
         runFn,
-      };
-      entry.queue.push(item);
+        updateStatus,
+      });
       this.notify(entry);
-      return;
+    } else {
+      void this.run(entry, runFn, updateStatus);
     }
-    this.run(entry, runFn);
+    return handle;
   }
 
   /** 中止当前正在执行的请求 */
@@ -115,7 +155,11 @@ export class AgentQueue {
 
   remove(agent: RuntimeAgent, id: string) {
     const entry = this.ensureEntry(agent);
-    entry.queue = entry.queue.filter((item) => item.id !== id);
+    const index = entry.queue.findIndex((item) => item.id === id);
+    if (index !== -1) {
+      const [item] = entry.queue.splice(index, 1);
+      item.updateStatus("removed");
+    }
     this.notify(entry);
   }
 
@@ -156,27 +200,26 @@ export class AgentQueue {
     return entry;
   }
 
-  private run(entry: QueueEntry, runFn: () => Promise<void>) {
+  private async run(entry: QueueEntry, runFn: () => Promise<void>, updateStatus: UpdateTaskStatus) {
     entry.requestRunning = true;
+    updateStatus("running");
     this.notify(entry);
-    Promise.resolve(runFn())
-      .catch((error: any) => {
-        if (!(error instanceof AbortError)) {
-          console.error(error);
-        }
-      })
-      .finally(() => {
-        entry.requestRunning = false;
-        this.notify(entry);
-        this.drain(entry);
-      });
+    try {
+      await runFn();
+    } catch (error) {
+      if (!(error instanceof AbortError)) console.error(error);
+    } finally {
+      updateStatus("finished");
+      entry.requestRunning = false;
+      this.notify(entry);
+      this.drain(entry);
+    }
   }
 
   private drain(entry: QueueEntry) {
     if (this.isRunning(entry)) return;
     const next = entry.queue.shift();
-    this.notify(entry);
-    if (next) this.run(entry, next.runFn);
+    if (next) void this.run(entry, next.runFn, next.updateStatus);
   }
 
   private isRunning(entry: QueueEntry): boolean {

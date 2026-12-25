@@ -17,6 +17,7 @@ import type { PrdRenderProps } from "../ui/renders/prd-render";
 import type { ReviewRenderProps } from "../ui/renders/review-render";
 import { LoadingViewWithStyles, ComChatStartViewWithStyles, CanvasStartViewWithStyles, PrdRenderWithStyles, ReviewRenderWithStyles } from "../ui/renders/register";
 import { context } from "../context";
+import type { AgentTaskHandle } from "../context/queue";
 import { lang } from "../i18n";
 import { ensureAIPanelOpen, ensureFocusComId } from "../utils/ensure-ai-panel-open";
 import { createDomChip } from "../utils/dom-info";
@@ -106,9 +107,9 @@ export interface SandboxHelpers {
    */
   createAgentSandboxFromV1: (sandbox: SandboxV1, options?: CreateAgentSandboxFromV1Options) => AgentSandbox;
   /**
-   * 向当前 focus 的 Agent 发送消息（供 sandbox 组件运行时调用）。
+   * 向指定 Agent 发送消息。请求交给队列后返回本次任务的句柄。
    */
-  sendToAgent: (comId: string, params: SendToAgentParams, options?: { openPanel?: boolean }) => Promise<void> | void;
+  sendToAgent: (comId: string, params: SendToAgentParams, options?: { openPanel?: boolean }) => Promise<AgentTaskHandle | undefined> | void;
   /** 打开指定组件的 AI 面板。 */
   ensureAIPanelOpen: (comId: string) => Promise<void>;
   /**
@@ -399,7 +400,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
         if (context.aiQueue.blockIfDisabled(agent)) return;
         const ready = options?.openPanel === false ? Promise.resolve() : ensureAIPanelOpen(comId);
         return ready.then(() => {
-          context.aiQueue.send(
+          return context.aiQueue.send(
             agent,
             async () => {
               await ensureFocusComId(comId);

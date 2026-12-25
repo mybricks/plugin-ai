@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { context } from "../../../context";
+import type { AgentTaskHandle, AgentTaskStatus } from "../../../context/queue";
 import { lang } from "../../../i18n";
 import { chipRegistry } from "../../../sandbox/setup";
 import { mentionRegistry } from "../../../sandbox/mention-registry";
@@ -11,10 +12,11 @@ import { LoadingView } from "../chat-start-view";
 import css from "./index.less";
 
 export interface CanvasStartViewProps extends Pick<SenderProps,
-  "onSend" | "onUpload" | "placeholder" | "attachProcessors" | "mentions"
+  "onUpload" | "placeholder" | "attachProcessors" | "mentions"
 > {
   comId: string;
   loadingTip?: string;
+  onSend: (input: Parameters<SenderProps["onSend"]>[0]) => AgentTaskHandle | void | Promise<AgentTaskHandle | void>;
 }
 
 export function CanvasStartView({
@@ -31,24 +33,17 @@ export function CanvasStartView({
   const agent: ChatAgent | undefined = context.agentMap.get(context.resolveAgentKey(comId));
   const disabled = usePluginDisabled();
   const chatAgent = useAgent({ agent, disabled });
-  const [submission, setSubmission] = useState<"idle" | "sending" | "sent">("idle");
-  const waiting = submission === "sending" || (submission === "sent" && chatAgent.loading);
-  useEffect(() => {
-    if (submission === "sent" && !chatAgent.loading) setSubmission("idle");
-  }, [submission, chatAgent.loading]);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [task, setTask] = useState<AgentTaskHandle>();
+  const [status, setStatus] = useState<AgentTaskStatus>();
+  const waiting = status === "queued" || status === "running";
+  useLayoutEffect(() => task?.subscribe(setStatus), [task]);
 
   const send: SenderProps["onSend"] = async (input) => {
-    setSubmission("sending");
-    try {
-      await onSend(input);
-      setSubmission("sent");
-    } catch (error) {
-      setSubmission("idle");
-      throw error;
-    }
+    const nextTask = await onSend(input);
+    if (nextTask && canvasRef.current) setTask(nextTask);
   };
 
-  const canvasRef = useRef<HTMLDivElement>(null);
   const senderRef = useRef<SenderRef>(null);
   const focusedCanvas = useRef<string>();
   useEffect(() => {
@@ -102,7 +97,7 @@ export function CanvasStartView({
     <div ref={canvasRef} className={css.canvas} data-zone-ignore={1} aria-disabled={disabled}>
       {waiting && (
         <div role="status">
-          <LoadingView tip={submission === "sending" ? lang.chat.preparing() : loadingTip} />
+          <LoadingView tip={status === "queued" ? lang.sender.queuedMessages(1) : loadingTip} />
         </div>
       )}
       <div hidden={waiting}>
@@ -113,8 +108,6 @@ export function CanvasStartView({
           mode="mention"
           onSend={send}
           disabled={chatAgent.isDisabled || waiting}
-          loading={chatAgent.loading}
-          onStop={chatAgent.stop}
           chatMode={chatAgent.chatMode}
           availableChatModes={chatAgent.availableModes}
           onChatModeChange={chatAgent.setChatMode}

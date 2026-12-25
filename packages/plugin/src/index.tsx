@@ -50,6 +50,7 @@ export type {
 } from "../../agent/src";
 export { DisabledHandler } from "./disabled-handler";
 export { createCheckStatusTool, CHECK_STATUS_TOOL_NAME } from "./sandbox/tools/check-status";
+export type { AgentTaskHandle, AgentTaskStatus } from "./context/queue";
 export type { DisabledMessage, DisabledRequestHandler } from "./disabled-handler";
 export type { AgentEventMap, AgentHooks, CodeAgentPlugin, CodeAgentPluginFactory, CodeAgentPluginInput, PromptTemplateFile, SkillFile, UnifiedFile } from "../../agent/src";
 export { createRequestAsStream, createOnUpload } from "../../request/src";
