@@ -8,7 +8,6 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 const showcaseRoot = fileURLToPath(new URL(".", import.meta.url));
 const pluginSrc = fileURLToPath(new URL("../plugin/src", import.meta.url));
 const agentSrc = fileURLToPath(new URL("../agent/src", import.meta.url));
-const lowcodeSrc = fileURLToPath(new URL("../plugin-lowcode/src", import.meta.url));
 const bridge = (name: string) => fileURLToPath(new URL(`./src/runtime/${name}.cjs`, import.meta.url));
 
 // Cookie values may contain `$`, which Vite's dotenv expansion would alter.
@@ -47,7 +46,7 @@ function lessAsCssModules(): Plugin {
     enforce: "pre",
     resolveId(id, importer) {
       if (!importer || !id.endsWith(".less") || id.endsWith(suffix) || id.includes("?")) return;
-      if (!importer.startsWith(pluginSrc) && !importer.startsWith(agentSrc) && !importer.startsWith(lowcodeSrc) && !importer.includes(marker)) return;
+      if (!importer.startsWith(pluginSrc) && !importer.startsWith(agentSrc) && !importer.includes(marker)) return;
       const sourcePath = importer.includes(marker) ? new URLSearchParams(importer.split("?")[1]).get("real")! : importer;
       const realPath = path.resolve(path.dirname(sourcePath), id);
       return `${realPath}${suffix}${marker}${realPath}`;

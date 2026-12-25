@@ -12,10 +12,6 @@ export type { CompatibleCodeAgentOptions } from "./packages/plugin/src/compat-co
 // re-export packages/kit
 export * from "./packages/kit/src/index";
 
-// re-export packages/plugin-lowcode
-export { default as pluginLowCodeAI } from "./packages/plugin-lowcode/src/index";
-export * from "./packages/plugin-lowcode/src/index";
-
 // re-export packages/request
 export * from "./packages/request/src/index";
 
