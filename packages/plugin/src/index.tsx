@@ -536,6 +536,8 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
               if (!params) {
                 context.defaultFocusContentSuppressed = true;
                 context.events.emit("syncDefaultFocusContent");
+                // 后续要干掉
+                ;(window as any)._ai_focus_params_ = params
                 return;
               }
 
