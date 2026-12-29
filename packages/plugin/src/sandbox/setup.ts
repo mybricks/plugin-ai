@@ -1,7 +1,7 @@
 import React from "react";
 import { isCustomAgent } from "../agent-selection";
 import { connectCurrentClient, type SkillAgent } from "../client-connect";
-import { buildDesignerDevelopmentContext } from "./development-context";
+import { buildCanvasSkillsAttachment, buildDesignerDevelopmentContext } from "./development-context";
 import {
   createAgentSandboxFromV1,
   DEFAULT_CONFIG_DIR_NAME,
@@ -346,11 +346,27 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
       if (typeof window !== "undefined") {
         const key = context.getAgentKey(comId);
         const agent = context.agentMap.get(key) as any;
-        if (agent && clientConnectPort !== undefined) connectCurrentClient(clientConnectPort, agent, result.workspaceReady, async () => buildDesignerDevelopmentContext({
-          designer: config.designer,
-          promptSections: agentRuntimeRefs.get(key)?.current?.promptSections ?? promptSections,
-          codeRules, designRules,
-        }), getDesignerSnapshot, skillAgent, config.hooks);
+        if (agent && clientConnectPort !== undefined) {
+          connectCurrentClient({
+            port: clientConnectPort,
+            agent,
+            ready: result.workspaceReady,
+            getGuide: () => buildDesignerDevelopmentContext({
+              designer: config.designer,
+              promptSections: agentRuntimeRefs.get(key)?.current?.promptSections ?? promptSections,
+              codeRules,
+              designRules,
+            }),
+            getSnapshot: getDesignerSnapshot,
+            getAttachments: async () => {
+              const canvasNodes = await config.designer?.getMultiCanvasesList?.();
+              const canvasSkills = buildCanvasSkillsAttachment(canvasNodes);
+              return canvasSkills ? [canvasSkills] : [];
+            },
+            skillAgent,
+            hooks: config.hooks,
+          });
+        }
       }
       return result;
     },
