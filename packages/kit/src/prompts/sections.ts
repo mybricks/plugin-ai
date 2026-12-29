@@ -142,9 +142,9 @@ export function buildDevelopmentGuideContext(options: BuildDevelopmentGuideConte
   const libraryDocsContent = formatLibraryDocs(libraries);
 
   return [
-    "\n# 前端开发指南\n",
+    `\n# ${developeGuide.title ?? "前端开发指南"}\n`,
     developeGuide.firstOfAll,
-    "\n## 项目架构\n",
+    `\n## ${developeGuide.architectureTitle ?? "项目架构"}\n`,
     developeGuide.architectureSection ?? "",
     "\n## 环境变量\n",
     developeGuide.environmentVariablesSection ?? "",

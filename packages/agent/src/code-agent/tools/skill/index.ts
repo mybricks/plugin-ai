@@ -1,6 +1,6 @@
 import type { Tool, ToolResult } from "../../../types";
 import { ToolValidationError } from "../../../types";
-import { type SkillFile, renderSkillContent, resolveLocalizedSkill } from "../../skills";
+import { type DynamicSkills, type SkillFile, renderSkillContent, resolveLocalizedSkill } from "../../skills";
 import { getSkillDir, getSkillsDir } from "../../config-dir";
 
 /** 与 `createSkillTool` 注册的 `name` 一致，供 UI 等侧注册渲染器使用 */
@@ -16,12 +16,16 @@ export const USE_SKILL_TOOL_NAME = "use_skill";
  *   - 按 skill name 查找对应 SkillFile
  *   - 返回 SKILL.md 内容 + 元信息 + 目录树（如有支持文件）
  *
- * @param skills  技能文件列表（在 CodeAgent 构造函数中传入）
+ * @param skills  已注册的 Skill。
  */
 export function createSkillTool(
   skills: SkillFile[],
   configDirName?: string,
   locale = "zh",
+  { dynamicSkills, onDynamicSkillLoaded }: {
+    dynamicSkills?: DynamicSkills;
+    onDynamicSkillLoaded?: (skill: SkillFile) => void;
+  } = {},
 ): Tool {
   const skillsDir = getSkillsDir(configDirName);
   const skillNames = skills.map((s) => s.name);
@@ -41,7 +45,7 @@ export function createSkillTool(
       properties: {
         skill: {
           type: "string",
-          enum: skillNames,
+          ...(!dynamicSkills ? { enum: skillNames } : {}),
           description: "要调用的技能名称",
         },
       },
@@ -51,16 +55,18 @@ export function createSkillTool(
       if (!params.skill || typeof params.skill !== "string" || !params.skill.trim()) {
         throw new ToolValidationError("skill is required and must be a non-empty string");
       }
-      if (!skillNames.includes(params.skill)) {
+      if (!dynamicSkills && !skillNames.includes(params.skill)) {
         throw new ToolValidationError(
           `Skill not found: ${params.skill}. Available skills: ${skillNames.join(", ")}`,
         );
       }
     },
     async execute(params: { skill: string }): Promise<ToolResult> {
-      const skill = skills.find((s) => s.name === params.skill);
+      const availableSkills = dynamicSkills ? [...skills, ...await dynamicSkills()] : skills;
+      const skill = availableSkills.find((s) => s.name === params.skill);
       if (!skill) {
-        throw new ToolValidationError(`Skill not found: ${params.skill}. Available skills: ${skillNames.join(", ")}`);
+        const availableNames = availableSkills.map((s) => s.name);
+        throw new ToolValidationError(`Skill not found: ${params.skill}. Available skills: ${availableNames.join(", ")}`);
       }
 
       const skillMd = skill.files.find((f) => f.path === "SKILL.md");
@@ -69,6 +75,7 @@ export function createSkillTool(
       }
 
       const { output, hasSupportFiles } = await renderSkillContent(skill, configDirName, locale);
+      if (!skills.includes(skill)) onDynamicSkillLoaded?.(skill);
 
       return {
         output,

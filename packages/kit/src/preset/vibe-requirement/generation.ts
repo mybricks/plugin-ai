@@ -1,7 +1,6 @@
 import {
   DEFAULT_GENERATION_OPTIONS,
   DISABLED_JS_DOC_VALIDATION_RULES,
-  EMPTY_DOCUMENT_GUIDE,
   FULL_GENERATION_OPTIONS,
   GENERATION_SKILL_NAMES_BY_KEY,
   GENERATION_TOOL_NAMES_BY_KEY,
@@ -215,20 +214,19 @@ function appendFeatureSections(
 
 function buildReactDocumentGuide(
   options: ResolvedGenerationCodeOptions,
-): PromptDocumentGuide {
-  // plugin-ai 会把未提供的 promptSections 字段用默认值补齐；关闭 JSDoc 时必须显式传空字符串覆盖默认文档规范。
-  if (!options.generateJsDoc) {
-    return EMPTY_DOCUMENT_GUIDE
-  }
-
-  // 显式覆盖插件默认文档规范，避免重新注入复杂 JSDoc 字段；
+  documentGuide?: PromptDocumentGuide,
+) {
+  // 空字符串显式覆盖 kit 默认规范，避免合并时带回 requirement.md。
   return {
-    firstOfAll: promptSections.documentGuide.base,
+    firstOfAll: options.generateJsDoc ? promptSections.documentGuide.base : '',
+    ...documentGuide,
+    requirementGuide: '',
   }
 }
 
 export function buildReactPromptSections(
   options: ResolvedGenerationCodeOptions,
+  documentGuide?: PromptDocumentGuide,
 ) {
   // React Web prompt 使用“稳定基座 + 可选能力片段”拼接；全开时语义接近 master，裁剪时只少对应片段。
   // 新增可选能力时优先在 features 下建独立目录并补充配置表，避免在 builder 中堆叠不可维护的字符串替换。
@@ -251,24 +249,25 @@ export function buildReactPromptSections(
   return {
     ...promptSections,
     developeGuide: {
+      title: '绘制原型指南',
       firstOfAll: appendFeatureSections(firstOfAllBase, 'firstOfAll', options),
+      architectureTitle: '原型架构',
       architectureSection: [
+        '### 原型代码目录',
         appendFeatureSections(
           base.projectStructure,
           'projectStructure',
           options,
         ),
         appendFeatureSections(base.architecture, 'architecture', options),
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
+      ].join('\n\n'),
       examplesSection: appendFeatureSections(
         base.examples,
         'examples',
         options,
       ),
     },
-    documentGuide: buildReactDocumentGuide(options),
+    documentGuide: buildReactDocumentGuide(options, documentGuide),
   }
 }
 
@@ -313,23 +312,12 @@ export function resolvePageGenerationRuntime<
 >): ResolvedPageGenerationRuntime<Tool, Skill> {
   const resolvedGenerationOptions = resolveGenerationOptions(generationOptions)
   const reactWeb = isReactWebTechStack(techStack)
-  const reactPromptSections = reactWeb
-    ? buildReactPromptSections(resolvedGenerationOptions.code)
+  const resolvedPromptSections = reactWeb
+    ? buildReactPromptSections(resolvedGenerationOptions.code, documentGuide)
     : staticPromptSections
-  const mergedDocumentGuide = {
-    ...((reactPromptSections as { documentGuide?: PromptDocumentGuide })
-      .documentGuide ?? {}),
-    ...documentGuide,
-  }
 
   return {
-    promptSections:
-      reactWeb && Object.keys(mergedDocumentGuide).length > 0
-        ? {
-            ...(reactPromptSections as Record<string, unknown>),
-            documentGuide: mergedDocumentGuide,
-          }
-        : reactPromptSections,
+    promptSections: resolvedPromptSections,
     validationRules: reactWeb
       ? buildGenerationValidationRules(
           validationRules,

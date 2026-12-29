@@ -44,6 +44,7 @@ import { getAgentInternalFileExclude, getPlanDir, getSkillsDir, normalizeConfigD
 export type { CodeAgentPromptOptions };
 export type { BashToolOptions } from "./tools/bash";
 import {
+  type DynamicSkills,
   type SkillFile,
   type SkillActivation,
   type SkillMeta,
@@ -332,6 +333,8 @@ export interface CodeAgentOptions extends Omit<AgentOptions, "system" | "getAtta
    *   - 不全量注入，避免 token 浪费
    */
   skills?: SkillFile[];
+  /** use_skill 调用时读取的动态 Skill 列表。 */
+  dynamicSkills?: DynamicSkills;
   /**
    * 追加到内置 system prompt 末尾的额外系统提示词。
    * 可用于注入项目特定规范、约束或上下文。
@@ -652,12 +655,15 @@ export class CodeAgent extends Agent {
    * 不参与动态重算，始终全量参与每次 turn 的资源合并。
    */
   private _base: { skills: SkillFile[]; subAgents: SubAgentConfig[]; tools: Tool[] };
+  private _dynamicSkills?: DynamicSkills;
+  private _loadedDynamicSkills: Map<string, SkillFile>;
 
   constructor(options: CodeAgentOptions) {
     const {
       sandbox,
       configDirName: configDirNameOption,
       skills,
+      dynamicSkills,
       system,
       subAgents,
       plugins: pluginInputs = [],
@@ -693,6 +699,7 @@ export class CodeAgent extends Agent {
     const hooks = composePluginHooks(agentOptions.hooks, plugins, pluginFactories.length > 0);
 
     const getPluginSkills = (): SkillFile[] => plugins.flatMap((plugin) => plugin.skills ?? []);
+    const loadedDynamicSkills = new Map<string, SkillFile>();
 
     const formatUserMessage = async (params: Parameters<NonNullable<AgentOptions["formatUserMessage"]>>[0]) => {
       const mbsMessage = expandMbsTemplateMessage(
@@ -707,7 +714,7 @@ export class CodeAgent extends Agent {
 
     // 收集 skills 文件（只读，不可列出）
     const collectSkillFiles = (): UnifiedFile[] => {
-      const allSkills = [...baseSkills, ...getPluginSkills()];
+      const allSkills = [...baseSkills, ...getPluginSkills(), ...loadedDynamicSkills.values()];
       return allSkills.flatMap((s) =>
         s.files.map((f) => ({
           path: `${skillsPrefix}${s.name}/${f.path}`,
@@ -849,6 +856,8 @@ export class CodeAgent extends Agent {
     this._pluginRuntime = pluginRuntime;
     this._systemPrompt = { options: options.promptOptions, customSystem: system };
     this._base = base;
+    this._dynamicSkills = dynamicSkills;
+    this._loadedDynamicSkills = loadedDynamicSkills;
     this._sandbox = toolSandbox;
     this.configDirName = configDirName;
     this._rebuildDynamicTools();
@@ -914,7 +923,12 @@ export class CodeAgent extends Agent {
     const { skills, subAgents, tools } = this._getPluginResources();
 
     const modelSkills = skills.filter(shouldExposeSkillToModel);
-    const skillTool = modelSkills.length ? createSkillTool(modelSkills, this.configDirName, this.locale) : null;
+    const skillTool = modelSkills.length || this._dynamicSkills
+      ? createSkillTool(modelSkills, this.configDirName, this.locale, {
+          dynamicSkills: this._dynamicSkills,
+          onDynamicSkillLoaded: (skill) => this._loadedDynamicSkills.set(skill.name, skill),
+        })
+      : null;
     const subAgentTool = subAgents.length
       ? createSubAgentTool(
           () => this,

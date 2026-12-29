@@ -5,12 +5,16 @@ import type { MentionProvider } from "../ui/components/types";
 
 export type { MentionProvider, MentionMenuItem } from "../ui/components/types";
 
-/** 可用画布类型及其使用方式。 */
-export interface CanvasTypeContext {
+/** 可用画布节点的用途及配套 Skill 文件。 */
+export interface CanvasNodeContext {
   type: string;
-  name: string;
+  title: string;
   whenToUse: string;
-  content: string;
+  isPrototypeCanvas?: boolean;
+  skill: {
+    name: string;
+    files: Array<{ path: string; content: string }>;
+  };
 }
 
 /**
@@ -35,8 +39,8 @@ export interface Designer {
    * 获取当前生效的类库文档，由 plugin 侧拼接进 getContext。
    */
   getEffectiveLibraries(): Array<{ name: string; version?: string; usage: string }> | Promise<Array<{ name: string; version?: string; usage: string }>>;
-  /** 存在此方法时启用无限画布上下文，返回可用画布类型及使用方式。 */
-  getMultiCanvasesList?(): CanvasTypeContext[] | Promise<CanvasTypeContext[]>;
+  /** 返回当前可用的画布节点。 */
+  getMultiCanvasesList?(): CanvasNodeContext[] | Promise<CanvasNodeContext[]>;
   /**
    * 导出当前项目的资源代码（如依赖列表、公共资源引用等），
    * 用于注入当前项目源码上下文。

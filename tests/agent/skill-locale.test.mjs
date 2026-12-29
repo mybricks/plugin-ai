@@ -57,3 +57,38 @@ test('skill tool and sub-agent receive localized names and instructions', async 
   const resolved = resolveSubAgentConfig({ locale: 'en-US', getTools: () => [] }, { name: 'test', description: '', skills: ['example'] }, [skill]);
   assert.match(resolved.system, /English body/);
 });
+
+test('use_skill merges registered skills with the current dynamic list at execution', async () => {
+  let name = 'report';
+  let body = 'first version';
+  let reads = 0;
+  const tool = createSkillTool([skill], '.agent', 'en-US', {
+    async dynamicSkills() {
+      reads++;
+      return [{ ...skill, files: [{ path: 'SKILL.md', content: 'dynamic duplicate' }] }, {
+        name,
+        files: [
+          { path: 'SKILL.md', content: body },
+          { path: 'references/guide.md', content: 'reference body' },
+        ],
+      }];
+    },
+  });
+
+  assert.equal(tool.description, createSkillTool([skill], '.agent', 'en-US').description);
+  tool.validate({ skill: 'report' });
+  assert.equal(reads, 0);
+  assert.match((await tool.execute({ skill: 'example' })).output, /English body/);
+  assert.equal(reads, 1);
+
+  const first = await tool.execute({ skill: 'report' });
+  assert.match(first.output, /first version/);
+  assert.match(first.output, /references\/guide.md/);
+  assert.doesNotMatch(first.output, /reference body/);
+  body = 'second version';
+  assert.match((await tool.execute({ skill: 'report' })).output, /second version/);
+  name = 'new-report';
+  await assert.rejects(tool.execute({ skill: 'report' }), /Skill not found: report/);
+  assert.match((await tool.execute({ skill: 'new-report' })).output, /second version/);
+  assert.equal(reads, 5);
+});

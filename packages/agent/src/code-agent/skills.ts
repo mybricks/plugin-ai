@@ -48,6 +48,8 @@ export interface SkillFile {
   updateContent?: (context?: unknown) => void | Promise<void>;
 }
 
+export type DynamicSkills = () => SkillFile[] | Promise<SkillFile[]>;
+
 // ─── 元信息解析 ───────────────────────────────────────────────────────────────
 
 import { splitFrontmatter, getFrontmatterString } from "../utils/frontmatter";
