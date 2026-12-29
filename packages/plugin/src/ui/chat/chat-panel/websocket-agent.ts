@@ -137,6 +137,15 @@ export interface ChatStreamState {
 }
 
 
+interface RemoteToolState {
+  turnId: string;
+  record: ToolCallRecord;
+  /** 仅由 SSE tool_start 绑定展示位置。 */
+  iter?: LLMIter;
+  local: boolean;
+  progress?: unknown;
+}
+
 const MAX_RECONNECT_ATTEMPTS = 6;
 
 export class WebSocketAgent {
@@ -172,8 +181,8 @@ export class WebSocketAgent {
   private sessionExpiresAt?: number;
   /** 每轮内工具执行结果缓存，按 requestId 去重（turn 结束时清理）。 */
   private readonly toolResults = new Map<string, ToolResult>();
-  /** requestId → 承载该工具调用的 LLM iter（用于 emit 事件时定位）。 */
-  private readonly toolIterMap = new Map<string, LLMIter>();
+  /** 跨 SSE/WS 按 callId 合并工具状态；未收到 SSE tool_start 时不进入 iterations。 */
+  private readonly remoteTools = new Map<string, RemoteToolState>();
   /** WS 工具调用在途登记：requestId → 收口函数。轮终态/关闭时同步收口，避免悬挂的可交互工具卡片。 */
   private readonly pendingWsCalls = new Map<string, (message: string) => void>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -224,6 +233,8 @@ export class WebSocketAgent {
       buildVariables: (extra) => this.buildStreamVariables(extra),
       beginTurn: (text, clientMessageId, submittedAt) => this.beginSteerState(text, clientMessageId, submittedAt),
       appendDelta: (state, delta) => this.appendDelta(state, delta),
+      onToolStart: (state, data) => this.onRemoteToolStart(state, data),
+      onToolResult: (data) => this.onRemoteToolResult(data),
       finishStream: (state, finalAnswer) => this.finishStream(state, finalAnswer),
       closeIter: (iter) => this.closeLLMIter(iter, true),
       finishTurn: (turn, status, error) => this.finishTurn(turn, status, error),
@@ -802,7 +813,7 @@ export class WebSocketAgent {
         this.appendDelta(state, typeof event.data === "string" ? event.data : String(event.data ?? ""));
         return false;
       case "tool_start":
-        this.onRemoteToolStart(state.iter, event.data ?? {});
+        this.onRemoteToolStart(state, event.data ?? {});
         return false;
       case "tool_result":
         this.onRemoteToolResult(event.data ?? {});
@@ -947,46 +958,67 @@ export class WebSocketAgent {
     this.events.emit("llm:complete", { step: 1, finishReason: "stop", done, endTime: iter.endTime, iterId: iter.iterId });
   }
 
-  /** 远程侧已执行的工具（如 manatee-connector）：只做进度展示。 */
-  private onRemoteToolStart(iter: LLMIter, data: any): void {
+  private getRemoteTool(turnId: string, callId: string, name: string, args: any): RemoteToolState {
+    let tool = this.remoteTools.get(callId);
+    if (!tool) {
+      tool = {
+        turnId,
+        record: { callId, name, args, status: "pending", execStartTime: Date.now(), execEndTime: 0 },
+        local: false,
+      };
+      this.remoteTools.set(callId, tool);
+    }
+    return tool;
+  }
+
+  private emitToolCall(tool: RemoteToolState): void {
+    if (!tool.iter) return;
+    const { callId, name, args, execStartTime } = tool.record;
+    this.events.emit("tool:call", { callId, name, args, step: 1, startTime: execStartTime, iterId: tool.iter.iterId });
+  }
+
+  private emitToolProgress(tool: RemoteToolState): void {
+    if (!tool.iter || tool.progress === undefined) return;
+    const { callId, name } = tool.record;
+    this.events.emit("tool:progress", { callId, name, data: tool.progress, step: 1, iterId: tool.iter.iterId });
+  }
+
+  private emitToolOutcome(tool: RemoteToolState): void {
+    if (!tool.iter) return;
+    const { callId, name, status, result, error, execEndTime } = tool.record;
+    const event = { callId, name, step: 1, endTime: execEndTime, iterId: tool.iter.iterId };
+    if (status === "success") this.events.emit("tool:result", { ...event, result });
+    else if (status === "error") this.events.emit("tool:error", { ...event, error: String(error ?? "") });
+  }
+
+  /** SSE 是工具展示顺序的唯一来源；WS 先到时，补发暂存的状态。 */
+  private onRemoteToolStart(state: ChatStreamState, data: any): void {
     if (!data.callId) return;
-    // 跨 iter 全局去重：WS TOOL_CALL（executeTool）可能先注册同一 callId。
-    if (this.toolIterMap.has(data.callId)) return;
-    const startTime = Date.now();
-    iter.toolCalls.push({
-      callId: data.callId,
-      name: data.name ?? "",
-      args: parseArgs(data.arguments),
-      status: "pending",
-      execStartTime: startTime,
-      execEndTime: 0,
-    });
-    this.toolIterMap.set(data.callId, iter);
-    this.events.emit("tool:call", {
-      callId: data.callId,
-      name: data.name ?? "",
-      args: parseArgs(data.arguments),
-      step: 1,
-      startTime,
-      iterId: iter.iterId,
-    });
+    const tool = this.getRemoteTool(state.turn.id, data.callId, data.name ?? "", parseArgs(data.arguments));
+    if (tool.iter) return;
+    tool.turnId = state.turn.id;
+    tool.iter = state.iter;
+    state.iter.toolCalls.push(tool.record);
+    this.emitToolCall(tool);
+    this.emitToolProgress(tool);
+    this.emitToolOutcome(tool);
   }
 
   private onRemoteToolResult(data: any): void {
     if (!data.callId) return;
-    // 结果可能晚于 iter 切换到达，按 callId 找回承载它的 iter。
-    const iter = this.toolIterMap.get(data.callId);
-    if (!iter) return;
-    const call = iter.toolCalls.find((item) => item.callId === data.callId);
-    const endTime = Date.now();
+    const tool = this.remoteTools.get(data.callId);
+    // 本地工具由 WS 执行结果收口，避免 SSE 回显覆盖 metadata 或重复通知。
+    if (!tool || tool.local || tool.record.status !== "pending") return;
+    const record = tool.record;
+    record.execEndTime = Date.now();
     if (data.success === false) {
-      if (call) { call.status = "error"; call.error = String(data.result ?? ""); call.execEndTime = endTime; }
-      this.events.emit("tool:error", { callId: data.callId, name: data.name ?? "", error: String(data.result ?? ""), step: 1, endTime, iterId: iter.iterId });
+      record.status = "error";
+      record.error = String(data.result ?? "");
     } else {
-      const result = { output: String(data.result ?? "") };
-      if (call) { call.status = "success"; call.result = result; call.execEndTime = endTime; }
-      this.events.emit("tool:result", { callId: data.callId, name: data.name ?? "", result, step: 1, endTime, iterId: iter.iterId });
+      record.status = "success";
+      record.result = { output: String(data.result ?? "") };
     }
+    this.emitToolOutcome(tool);
   }
   // ─── WebSocket 工具通道 ────────────────────────────────────────────────
   private async ensureToolChannel(): Promise<void> {
@@ -1195,10 +1227,18 @@ export class WebSocketAgent {
       });
       return;
     }
-    const iter = this.toolIterMap.get(requestId) ?? this.currentIter();
-    const startTime = Date.now();
+    const args = payload.arguments ?? {};
+    const remoteTool = this.getRemoteTool(turn.id, requestId, payload.toolName, args);
+    // 同一 WS 调用仍在执行时，不因重发而重复执行。
+    if (remoteTool.local) return;
+    remoteTool.local = true;
+    const toolRecord = remoteTool.record;
+    const argsChanged = toolRecord.name !== payload.toolName ||
+      (toolRecord.args !== args && JSON.stringify(toolRecord.args) !== JSON.stringify(args));
+    toolRecord.name = payload.toolName;
+    toolRecord.args = args;
+    if (argsChanged) this.emitToolCall(remoteTool);
     let result: ToolResult | undefined;
-    let toolRecord: ToolCallRecord | undefined;
     // UI 等待有界化：遵循服务端 TOOL_CALL 声明的 timeoutMs（未声明则不做本地定时），
     // 到点同步置 record 终态并结束等待；服务端已放弃该调用，不再回发 TOOL_RESULT。
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -1206,18 +1246,13 @@ export class WebSocketAgent {
     const expiredPromise = new Promise<never>((_, reject) => { rejectWait = reject; });
     const expire = (messageText: string): void => {
       // record 已终态（成功/失败/已收口）时不再重复收口；timer 交由 finally 清理。
-      if (toolRecord && toolRecord.status !== "pending") return;
+      if (toolRecord.status !== "pending") return;
       if (timer) { clearTimeout(timer); timer = null; }
       this.pendingWsCalls.delete(requestId);
-      const endTime = Date.now();
-      if (toolRecord) {
-        toolRecord.status = "error";
-        toolRecord.error = messageText;
-        toolRecord.execEndTime = endTime;
-      }
-      if (iter) {
-        this.events.emit("tool:error", { callId: requestId, name: payload.toolName, error: messageText, step: 1, endTime, iterId: iter.iterId });
-      }
+      toolRecord.status = "error";
+      toolRecord.error = messageText;
+      toolRecord.execEndTime = Date.now();
+      this.emitToolOutcome(remoteTool);
       rejectWait?.(new ToolCallExpiredError(messageText));
       // 清掉 toolUI 中仍挂起的等待项（此后用户提交 respond 将得到 false 而非悄悄成功）。
       // 必须在 rejectWait 之后调用：race 已以 expired 结束，execute 的 null→abort 分支不会触发。
@@ -1230,22 +1265,8 @@ export class WebSocketAgent {
       const timeoutMs = Number(payload.timeoutMs);
       if (timeoutMs > 0) {
         timer = setTimeout(() => expire(`等待用户响应超时（${Math.round(timeoutMs / 1000)}s），请重新发起对话`), timeoutMs);
-        this.pendingWsCalls.set(requestId, expire);
       }
-
-      if (iter) {
-        toolRecord = {
-          callId: requestId,
-          name: payload.toolName,
-          args: payload.arguments ?? {},
-          status: "pending",
-          execStartTime: startTime,
-          execEndTime: 0,
-        };
-        iter.toolCalls.push(toolRecord);
-        this.toolIterMap.set(requestId, iter);
-      }
-      this.events.emit("tool:call", { callId: requestId, name: payload.toolName, args: payload.arguments ?? {}, step: 1, startTime, iterId: iter?.iterId ?? "" });
+      this.pendingWsCalls.set(requestId, expire);
 
       const context: ToolExecutionContext = {
         turnId: turn?.id ?? "unknown",
@@ -1257,18 +1278,19 @@ export class WebSocketAgent {
         mode: this.mode,
         getMode: () => this.mode,
         setMode: (mode: AgentMode, reason?: string) => this.setMode(mode, reason),
-        emitProgress: (data: any) => this.events.emit("tool:progress", { callId: requestId, name: payload.toolName, data, step: 1, iterId: iter?.iterId ?? "" }),
+        emitProgress: (data: any) => {
+          remoteTool.progress = data;
+          this.emitToolProgress(remoteTool);
+        },
         waitUIRender: <T>() => Promise.race([this.toolUI.wait<T>(requestId, {}), expiredPromise]) as Promise<T | null>,
       };
-      tool.validate?.(payload.arguments ?? {}, context);
-      const output = await Promise.race([tool.execute(payload.arguments ?? {}, context), expiredPromise]);
+      tool.validate?.(args, context);
+      const output = await Promise.race([tool.execute(args, context), expiredPromise]);
       result = { ok: true, result: { output: output.output, metadata: output.metadata } };
-      if (toolRecord) {
-        toolRecord.status = "success";
-        toolRecord.result = { output: output.output, metadata: output.metadata };
-        toolRecord.execEndTime = Date.now();
-      }
-      this.events.emit("tool:result", { callId: requestId, name: payload.toolName, result: result.result, step: 1, endTime: Date.now(), iterId: iter?.iterId ?? "" });
+      toolRecord.status = "success";
+      toolRecord.result = result.result;
+      toolRecord.execEndTime = Date.now();
+      this.emitToolOutcome(remoteTool);
     } catch (error) {
       if (error instanceof ToolCallExpiredError) {
         // 收口路径（超时/轮终态/关闭）已同步置 record 终态并广播，这里不再覆盖、不再回发结果。
@@ -1276,8 +1298,10 @@ export class WebSocketAgent {
       }
       const messageText = String((error as any)?.message ?? error);
       result = { ok: false, error: { code: "TOOL_EXECUTION_FAILED", message: messageText } };
-      if (toolRecord) { toolRecord.status = "error"; toolRecord.error = messageText; toolRecord.execEndTime = Date.now(); }
-      if (iter) this.events.emit("tool:error", { callId: requestId, name: payload.toolName, error: messageText, step: 1, endTime: Date.now(), iterId: iter.iterId });
+      toolRecord.status = "error";
+      toolRecord.error = messageText;
+      toolRecord.execEndTime = Date.now();
+      this.emitToolOutcome(remoteTool);
     } finally {
       if (timer) clearTimeout(timer);
       this.pendingWsCalls.delete(requestId);
@@ -1286,16 +1310,6 @@ export class WebSocketAgent {
         this.sendToolResult(requestId, result);
       }
     }
-  }
-
-  private currentIter(): LLMIter | undefined {
-    const turn = this.turns.find((item) => item.id === this.activeTurnId);
-    if (!turn) return undefined;
-    for (let i = turn.iterations.length - 1; i >= 0; i -= 1) {
-      const iter = turn.iterations[i];
-      if (!("type" in iter)) return iter as LLMIter;
-    }
-    return undefined;
   }
 
   private sendToolResult(requestId: string, payload: ToolResult): void {
@@ -1370,9 +1384,14 @@ export class WebSocketAgent {
     // 否则下一次正常发送会被 requestAI 的互斥守卫拦下（"turn is already running"）。
     if (this.activeTurnId === turn.id) this.activeTurnId = undefined;
     this.toolResults.clear();
-    // 延迟清理 toolIterMap：给迟到的 TOOL_CALL 一个短暂窗口，避免竞争条件导致找不到 iter
-    const iterMap = this.toolIterMap;
-    setTimeout(() => { iterMap.clear(); }, 5000);
+    // 只回收已结束轮次的记录，避免旧轮延迟清理时清掉下一轮工具。
+    const finishedTurns = new Set(this.turns.filter(item => item.endTime).map(item => item.id));
+    const finishedTools = [...this.remoteTools].filter(([, tool]) => finishedTurns.has(tool.turnId));
+    setTimeout(() => {
+      for (const [id, tool] of finishedTools) {
+        if (this.remoteTools.get(id) === tool) this.remoteTools.delete(id);
+      }
+    }, 5000);
     void this.persistTurn(turn);
     // 运行态统一由 refreshRunningState 计算：steer 在途时即使本轮结束也不能置空闲，
     // 否则本地队列会立刻 drain，把后面的消息插到插话前面。

@@ -31,6 +31,8 @@ export interface SteerChannelDeps {
   /** 建立插话轮并开好首个 iter（广播 turn:start / llm:start）。 */
   beginTurn(text: string, clientMessageId?: string, submittedAt?: number): ChatStreamState;
   appendDelta(state: ChatStreamState, delta: string): void;
+  onToolStart(state: ChatStreamState, data: any): void;
+  onToolResult(data: any): void;
   finishStream(state: ChatStreamState, finalAnswer?: unknown): void;
   /** 关闭 iter（done=true）。 */
   closeIter(iter: LLMIter): void;
@@ -146,6 +148,13 @@ export class SteerChannel {
             );
             return false;
           }
+          case "tool_start":
+            if (!state) state = this.deps.beginTurn(params.message, params.clientMessageId, params.submittedAt);
+            this.deps.onToolStart(state, event.data ?? {});
+            return false;
+          case "tool_result":
+            this.deps.onToolResult(event.data ?? {});
+            return false;
           case "stopped":
             if (state) {
               this.deps.closeIter(state.iter);
