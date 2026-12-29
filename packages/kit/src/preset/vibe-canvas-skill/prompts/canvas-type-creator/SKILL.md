@@ -90,7 +90,17 @@ export default {
 
 ### 宿主注入的 SDK 方法
 
-需要读取做原型的应用规范（`sdk.getAppSpecs`）或上传文件（`sdk.uploadFile`）时，先调用 `use_skill`，参数为 `{"skill":"extension-node-context"}`，查阅接口和示例。直接使用 props 中的 `sdk`，不要在节点代码中导入平台 SDK 或自行拼接请求。
+直接使用 props 中的 `sdk`，不要在节点代码中导入平台 SDK 或自行拼接请求。
+
+- `sdk.getAppSpecs()` 读取做原型的应用规范，返回 `{ stackConfig, designSpecSkills, business }`。技术规范和类库配置在 `stackConfig`，自定义 PRD 模板在 `business.prdTemplate`。单独调试时按技能文件的位置读取，在工作流中按工作流文件的位置读取。「我的」使用用户配置，协作组使用该组配置。
+- `sdk.uploadFile({ file, filename })` 接收 `File` 或 `Blob`，返回 `Promise<{ url: string }>`。`filename` 可省略，有原始文件名时会沿用。上传 `Blob` 时建议提供带扩展名的文件名。
+
+请求或上传失败时，在节点 UI 中捕获错误并提示用户。上传成功后，可用 `sdk.files.write` 将资源 URL 保存到节点目录。
+
+```ts
+const { url } = await sdk.uploadFile({ file })
+sdk.files.write('asset.json', JSON.stringify({ url }))
+```
 
 ### 画布提供的 SDK 能力
 
