@@ -151,6 +151,38 @@ test('stopped 孤儿段：残段 turn 携带 abort 状态', async (t) => {
   assert.equal(turns[1].status, 'success');
 });
 
+test('clear 消息是独立的上下文分界，前后对话均保留', async (t) => {
+  const server = createFakeServer([
+    M(1, 'user', { text: '旧问题' }), M(2, 'assistant', { text: '旧回复' }),
+    M(3, 'clear', { text: '已执行 clear: 模型上下文已清空' }),
+    M(4, 'user', { text: '新问题' }), M(5, 'assistant', { text: '新回复' }),
+    M(6, 'clear', { text: '再次清空' }),
+  ]);
+  t.after(() => server.restore());
+  const turns = await createHistory().load('key');
+  assert.deepEqual(turns.map(turn => turn.id), ['session-msg-1', 'session-msg-3', 'session-msg-4', 'session-msg-6']);
+  assert.equal(turns[0].iterations[0].content, '旧回复');
+  assert.equal(turns[1].contextClear, '已执行 clear: 模型上下文已清空');
+  assert.equal(turns[1].endTime, turns[1].startTime);
+  assert.deepEqual(turns[1].iterations, []);
+  assert.equal(turns[2].iterations[0].content, '新回复');
+  assert.equal(turns[3].contextClear, '再次清空');
+});
+
+test('页首 clear 不进入孤儿缓存，翻页时不会重复生成分界', async (t) => {
+  const server = createFakeServer([
+    M(1, 'user', { text: '旧问题' }), M(2, 'assistant', { text: '旧回复' }),
+    M(3, 'clear', { text: '上下文已清空' }), M(4, 'user', { text: '新问题' }),
+  ], 2);
+  t.after(() => server.restore());
+  const history = createHistory();
+  const turns = await history.load('key');
+  assert.deepEqual(turns.map(turn => turn.id), ['session-msg-3', 'session-msg-4']);
+  assert.deepEqual(history.headOrphans, []);
+  const page = await history.loadTurns('key', { before: turns[0].id });
+  assert.deepEqual(page.turns.map(turn => turn.id), ['session-msg-1']);
+});
+
 test('非法游标：不发请求直接返回空页并告警', async (t) => {
   const server = createFakeServer([M(1, 'user', { text: '第一条' })], 50);
   t.after(() => server.restore());

@@ -27,7 +27,7 @@ export async function loadWebSocketAgentFixtures() {
         name: 'typescript-for-tests',
         load(id) {
           if (id === '\0ws-agent-test-entry') {
-            return `export { WebSocketAgent } from ${JSON.stringify(WEBSOCKET_AGENT)};`;
+            return `export { WebSocketAgent } from ${JSON.stringify(WEBSOCKET_AGENT)}; export { calcFoldBoundary, toggleClearBoundary } from ${JSON.stringify(path.resolve('packages/plugin/src/ui/chat/chat-panel/use-history-collapse.ts'))};`;
           }
           if (STUB_SOURCES[id]) return STUB_SOURCES[id];
           // 非代码资产（提示词 md / 样式 / 图标）在 node 测试里只要求可导入，不给真实内容。

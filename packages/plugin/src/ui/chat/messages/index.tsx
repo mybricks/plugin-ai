@@ -3,6 +3,7 @@ import classNames from "classnames";
 import { toast } from "sonner";
 import markdownit from "markdown-it";
 import { InfoIcon } from "../../components/icons";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { TextShimmer } from "../../components/text-shimmer";
 import { AttachmentsList } from "../../components/attachments";
 import { ImagePreviewGroup } from "../../components/image-preview";
@@ -150,6 +151,7 @@ export interface MessageListProps {
   };
   /** 本地折叠历史展开回调（折叠条按钮，只处理本地展开，不发网络请求） */
   onExpandHistory?: (type: "one" | "all") => void | Promise<void>;
+  onToggleClearHistory?: (index: number) => void;
   /** 滚动到顶自动翻页回调（服务端加载更早一页，无需手动点击） */
   onLoadMoreHistory?: () => void | Promise<void>;
 }
@@ -194,7 +196,7 @@ const CollapseBar = ({
 const DEFAULT_ACTION_BAR: ActionBarItem[] = [];
 
 const MessageList = React.forwardRef<MessageListRef, MessageListProps>(
-  function MessageListInner({ messages, showUserMessage = true, agent, toolUI, activeStageText, activeTurnId, finalizing, actionBar, onRetry, onDelete, onExecutePlan, canExecutePlan = true, renderEmpty, renderFooter, collapseCursor, onExpandHistory, onLoadMoreHistory }, ref) {
+  function MessageListInner({ messages, showUserMessage = true, agent, toolUI, activeStageText, activeTurnId, finalizing, actionBar, onRetry, onDelete, onExecutePlan, canExecutePlan = true, renderEmpty, renderFooter, collapseCursor, onExpandHistory, onToggleClearHistory, onLoadMoreHistory }, ref) {
   const resolvedActionBar = actionBar ?? DEFAULT_ACTION_BAR;
   const mainRef = useRef<HTMLElement>(null);
   const scrollerRef = useRef<AutoScroller | null>(null);
@@ -203,6 +205,13 @@ const MessageList = React.forwardRef<MessageListRef, MessageListProps>(
   const collapsedCount = collapseCursor?.collapsedCount ?? 0;
   const collapseHasMore = collapseCursor?.hasMore ?? false;
   const isLoadingMore = collapseCursor?.isLoadingMore ?? false;
+  const lastClearIndex = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].contextClear !== undefined) return i;
+    }
+    return -1;
+  }, [messages]);
+  const clearFolded = lastClearIndex >= 0 && visibleStartIndex === lastClearIndex;
   const toolRendererMap = useMemo(() => {
     const map = new Map<string, ToolRenderer>();
 
@@ -282,7 +291,7 @@ const MessageList = React.forwardRef<MessageListRef, MessageListProps>(
           <div className={css["empty-state"]}>{renderEmpty()}</div>
         ) : (
           <>
-            {(collapsedCount > 0 || isLoadingMore) && (
+            {!clearFolded && (collapsedCount > 0 || isLoadingMore) && (
               <CollapseBar
                 collapsedCount={collapsedCount}
                 isLoadingMore={isLoadingMore}
@@ -292,6 +301,30 @@ const MessageList = React.forwardRef<MessageListRef, MessageListProps>(
             )}
             {messages.map((record, index) => {
               if (index < visibleStartIndex) return null;
+              if (record.contextClear !== undefined) {
+                const canToggle = index === lastClearIndex && !!onToggleClearHistory && (index > 0 || collapseHasMore);
+                return (
+                  <div key={record.id} className={css["clear-divider"]}>
+                    <div className={css["collapse-bar-line"]} />
+                    {canToggle ? (
+                      <button
+                        type="button"
+                        className={css["clear-divider-button"]}
+                        aria-expanded={!clearFolded}
+                        disabled={isLoadingMore}
+                        onClick={() => {
+                          onToggleClearHistory(index);
+                          if (index === 0 && collapseHasMore) void onLoadMoreHistory?.();
+                        }}
+                      >
+                        {lang.chat.contextCleared()}
+                        {clearFolded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                      </button>
+                    ) : <span className={css["clear-divider-button"]}>{lang.chat.contextCleared()}</span>}
+                    <div className={css["collapse-bar-line"]} />
+                  </div>
+                );
+              }
               const isLast = index === messages.length - 1;
               // 运行阶段只展示在它所属的 pending turn，避免 /connect 回放串到历史消息。
               const stageText =

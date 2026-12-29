@@ -520,20 +520,30 @@ export class WebSocketAgent {
   }
 
   async clearHistory(): Promise<void> {
-    if (this.blockIfDisabled()) return;
-    // 先关远程会话：失败（如 SESSION_BUSY 生成/清理中）则本地会话保留不动，抛接口原始错误供 UI 提示
+    if (this.blockIfDisabled() || !this.sessionId) return;
+    // 后端清空模型上下文并记录 clear，历史对话继续保留。
     if (!(await this.closeSession())) {
-      throw new Error(this.closeSessionError ?? "清除会话失败，稍后重试");
+      throw new Error(this.closeSessionError ?? "清空上下文失败，稍后重试");
     }
-    this.turns.splice(0, this.turns.length);
+    const time = Date.now();
+    this.turns.push({
+      id: createId("clear"),
+      contextClear: "已执行 clear: 模型上下文已清空",
+      startTime: time,
+      endTime: time,
+      userText: "",
+      userAttachments: [],
+      iterations: [],
+      status: "success",
+    });
     this.clearTeamStatus();
-    this.expirePendingWsCalls("会话已清空，工具调用已失效");
+    this.expirePendingWsCalls("上下文已清空，工具调用已失效");
     this.socket?.close(1000);
     this.socket = null;
     this.socketReady = false;
     this.clearTimers();
     this.resetConnection();
-    await this.historyManager.clear();
+    this.historyManager.markReady();
   }
 
   deleteTurn(turnId: string): void {
@@ -544,7 +554,7 @@ export class WebSocketAgent {
   }
 
   /**
-   * 仅断开本地通道；清除会话消息请调用 clearHistory()。
+   * 仅断开本地通道；清空模型上下文请调用 clearHistory()。
    */
   dispose(): void {
     this.disposed = true;
@@ -1340,7 +1350,7 @@ export class WebSocketAgent {
     }
   }
 
-  /** 清除服务端会话消息（会话本身保留）。鉴权用会话自己的 token。 */
+  /** 清空服务端模型上下文（保留会话及历史）。鉴权用会话自己的 token。 */
   /** 最近一次 closeSession 失败原因（接口 error.message / HTTP 状态），供 clearHistory 透传给 UI */
   private closeSessionError: string | undefined;
 
@@ -1360,7 +1370,7 @@ export class WebSocketAgent {
       this.closeSessionError = body?.error?.message ?? body?.message ?? `HTTP ${resp.status}`;
       return false;
     } catch (e) {
-      // 网络/网关不可达 → 远程状态未知，按未清除处理（本地保留，可重试）
+      // 网络/网关不可达 → 远程状态未知，按未清空处理（本地保留，可重试）
       this.closeSessionError = (e as Error)?.message ?? "网络异常";
       return false;
     }

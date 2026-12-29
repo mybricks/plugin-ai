@@ -94,6 +94,37 @@
     }
   }
 
+  .clear-divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 12px;
+    color: var(--mybricks-text-color-main, #333);
+    font-size: 12px;
+  }
+
+  .clear-divider-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 2px 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    line-height: 1.5;
+    opacity: 0.62;
+
+    svg { flex-shrink: 0; }
+  }
+
+  button.clear-divider-button:not(:disabled) {
+    cursor: pointer;
+  }
+
   .message-list-footer {
     position: sticky;
     bottom: 0;

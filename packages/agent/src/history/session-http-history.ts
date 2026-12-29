@@ -4,7 +4,7 @@ import { normalizeAttachments } from "../types";
 
 type SessionMessage = {
   id: number;
-  role: "user" | "assistant" | "tool_call" | "tool_result" | "stopped";
+  role: "user" | "assistant" | "tool_call" | "tool_result" | "stopped" | "clear";
   text?: string;
   name?: string;
   arguments?: any;
@@ -240,7 +240,21 @@ export class SessionHTTPHistory implements History {
     let current: TurnRecord | undefined;
 
     for (const message of messages) {
-      if (message.role === "user") {
+      if (message.role === "clear") {
+        if (current) turns.push(current);
+        current = undefined;
+        const time = messageTimeToMs(message.createdAt);
+        turns.push({
+          id: `session-msg-${message.id}`,
+          contextClear: message.text || "模型上下文已清空",
+          startTime: time,
+          endTime: time,
+          userText: "",
+          userAttachments: [],
+          iterations: [],
+          status: "success",
+        });
+      } else if (message.role === "user") {
         if (current) turns.push(current);
         // 服务端只存发给模型的组装文本(<user_query> + 引用块),需还原为展示格式,
         // 刷新后 UI 才能按 chip 样式渲染(与实时消息一致)。
@@ -364,7 +378,7 @@ export class SessionHTTPHistory implements History {
   /** 记录本轮消息里第一条 user 之前的孤儿段，供下次翻更早分页时拼接合并。 */
   private stashHeadOrphans(sessionId: string | undefined, messages: SessionMessage[]): void {
     this.lastOrphanSessionId = sessionId;
-    const index = messages.findIndex((message) => message.role === "user");
+    const index = messages.findIndex((message) => message.role === "user" || message.role === "clear");
     this.headOrphans = index < 0 ? messages : messages.slice(0, index);
   }
 

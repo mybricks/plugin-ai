@@ -279,11 +279,12 @@ function useAgentSession({ agent, disabled = false, onTurnStart, onTurnEnd, reso
       await agent.clearHistory();
     } catch (e) {
       // 远程未清成（如会话有正在进行的生成/清理）：本地会话已保留，提示原因即可
-      toast.error((e as Error)?.message ?? "清除会话失败，稍后重试");
+      toast.error((e as Error)?.message ?? (isWebSocketAgent(agent) ? "清空上下文失败，稍后重试" : "清空会话失败，稍后重试"));
       return;
     }
     submissions.reset();
-    clearSession();
+    // WebSocket 清空上下文保留对话，由 historyManager 同步新增分界。
+    if (!isWebSocketAgent(agent)) clearSession();
   }, [agent, clearSession, isDisabled, submissions]);
 
   const loadMoreHistory = useCallback(async (count = 1) => {

@@ -35,6 +35,7 @@ export const lang = {
   },
   header: {
     clearHistory: () => i18n({ zh: "清空对话记录", en: "Clear history" }),
+    clearContext: () => i18n({ zh: "清空上下文", en: "Clear context" }),
     exportHistory: () => i18n({ zh: "导出对话记录", en: "Export session" }),
   },
   chat: {
@@ -74,6 +75,7 @@ export const lang = {
     turnInterrupted: () => i18n({ zh: "任务异常中断，可点击重试继续", en: "Task interrupted. Retry to continue." }),
     modelAutoInterrupted: () => i18n({ zh: "模型异常，已自动中断，可以点击重试或发送新的消息", en: "Model stopped. Retry or send again." }),
     contextCompacting: () => i18n({ zh: "当前正在压缩上下文...", en: "Compressing context..." }),
+    contextCleared: () => i18n({ zh: "模型上下文已清空", en: "Model context cleared" }),
     contextCompactionRetrying: (attempt: number) => i18n({ zh: `正在尝试其他策略进行压缩，第 ${attempt} 次重试…`, en: `Trying another strategy (${attempt})...` }),
     contextCompactionCompleted: () => i18n({ zh: "上下文压缩完成。", en: "Context compressed." }),
     contextCompactionFailed: () => i18n({ zh: "上下文压缩失败，请重试或者点击上方清空历史记录", en: "Compression failed. Retry or clear history." }),

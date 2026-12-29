@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { MessageRecord } from "../use-session";
 
 // ─── 折叠边界计算 ─────────────────────────────────────────────────────────────
@@ -10,22 +10,28 @@ function getIterLength(record: MessageRecord): number {
 /** 计算自动折叠边界：返回折叠区尾部 index（exclusive），0 表示不需要折叠。
  *
  * 规则：
+ * - 最新 clear 分界之前的消息默认折叠，分界本身可见
  * - 从尾往前累加已完成 turn 的 iter 数
  * - 跳过 pending turn（永远展示）
  * - 累计超过 maxIters 时，当前 turn 及更早的全部折叠
  */
-function calcFoldBoundary(messages: MessageRecord[], maxIters: number): number {
+export function calcFoldBoundary(messages: MessageRecord[], maxIters: number): number {
   let iterCount = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const record = messages[i];
+    if (record.contextClear !== undefined) return i;
     if (record.status === "pending") continue;
     const iterLen = getIterLength(record);
-    if (iterCount + iterLen > maxIters) {
+    if (isValidMaxIters(maxIters) && iterCount + iterLen > maxIters) {
       return i + 1;
     }
     iterCount += iterLen;
   }
   return 0;
+}
+
+export function toggleClearBoundary(visibleStartIndex: number, clearIndex: number): number {
+  return visibleStartIndex >= clearIndex ? 0 : clearIndex;
 }
 
 function isValidMaxIters(maxIters: number): boolean {
@@ -40,15 +46,8 @@ export interface HistoryCollapseResult {
     collapsedCount: number;
   };
   onExpandHistory: (type: "one" | "all") => void;
+  onToggleClearHistory: (index: number) => void;
 }
-
-interface HistoryCollapseMetrics {
-  foldBoundary: number;
-}
-
-const FALLBACK_METRICS: HistoryCollapseMetrics = {
-  foldBoundary: 0,
-};
 
 const FALLBACK_CURSOR = {
   visibleStartIndex: 0,
@@ -70,24 +69,8 @@ export function useHistoryCollapse(
   maxIters: number
 ): HistoryCollapseResult {
   const [cursor, setCursor] = useState<{ visibleStartIndex: number; atLatestTurnId?: string } | null>(null);
-  const [metrics, setMetrics] = useState<HistoryCollapseMetrics>(FALLBACK_METRICS);
-
-  useEffect(() => {
-    try {
-      if (!Array.isArray(messages) || !isValidMaxIters(maxIters)) {
-        setMetrics(FALLBACK_METRICS);
-        return;
-      }
-      setMetrics({
-        foldBoundary: calcFoldBoundary(messages, maxIters),
-      });
-    } catch {
-      setMetrics(FALLBACK_METRICS);
-    }
-  }, [messages.length, maxIters]);
-
-  const isValid = Array.isArray(messages) && isValidMaxIters(maxIters);
-  const { foldBoundary } = metrics;
+  const isValid = Array.isArray(messages);
+  const foldBoundary = useMemo(() => isValid ? calcFoldBoundary(messages, maxIters) : 0, [messages, maxIters, isValid]);
   const latestTurnId = messages[messages.length - 1]?.id;
   let visibleStartIndex: number;
   if (!isValid) {
@@ -115,15 +98,21 @@ export function useHistoryCollapse(
     }
   }, [isValid, latestTurnId, messages.length, visibleStartIndex]);
 
+  const onToggleClearHistory = useCallback((index: number) => {
+    setCursor({ visibleStartIndex: toggleClearBoundary(visibleStartIndex, index), atLatestTurnId: latestTurnId });
+  }, [visibleStartIndex, latestTurnId]);
+
   if (!isValid) {
     return {
       collapseCursor: FALLBACK_CURSOR,
       onExpandHistory: () => {},
+      onToggleClearHistory: () => {},
     };
   }
 
   return {
     collapseCursor: { visibleStartIndex, collapsedCount: visibleStartIndex },
     onExpandHistory,
+    onToggleClearHistory,
   };
 }

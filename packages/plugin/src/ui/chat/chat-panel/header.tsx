@@ -8,6 +8,7 @@ import css from "./header.less";
 
 interface HeaderProps {
   onClear?: () => void;
+  clearTitle?: string;
   onExport?: () => void;
   title?: string;
   disabled?: boolean;
@@ -20,7 +21,7 @@ interface HeaderProps {
   renderActions?: () => React.ReactNode;
 }
 
-const Header = ({ onClear, onExport, title, disabled = false, renderExtra, renderActions }: HeaderProps) => {
+const Header = ({ onClear, clearTitle, onExport, title, disabled = false, renderExtra, renderActions }: HeaderProps) => {
   return (
     <div className={css.header}>
       <div className={css.left}>
@@ -28,14 +29,14 @@ const Header = ({ onClear, onExport, title, disabled = false, renderExtra, rende
         {renderExtra?.()}
       </div>
       <div className={classNames(css.right, css.actions)}>
-        {/* <Tooltip title={lang.header.clearHistory()} side="bottom">
+        <Tooltip title={clearTitle ?? lang.header.clearHistory()} side="bottom">
           <div
             className={classNames(css.action, { [css.disabled]: disabled })}
             onClick={disabled ? undefined : onClear}
           >
             <Delete />
           </div>
-        </Tooltip> */}
+        </Tooltip>
         <Tooltip title={lang.header.exportHistory()} side="bottom">
           <div className={classNames(css.action, css.export)} onClick={onExport}>
             <Export />

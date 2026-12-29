@@ -289,6 +289,7 @@ const ChatPanel = forwardRef<ChatPanelRef, ChatPanelProps>(({
   const {
     collapseCursor,
     onExpandHistory: onExpandHistoryBase,
+    onToggleClearHistory,
   } = useHistoryCollapse(messages, maxHistoryIters);
 
   // 折叠条只承担本地展开交互；服务端翻页改为列表滚动到顶时自动触发（onLoadMoreHistory）。
@@ -337,7 +338,7 @@ const ChatPanel = forwardRef<ChatPanelRef, ChatPanelProps>(({
   const headerNode = typeof header === "function"
     ? header()
     : header
-      ? <Header title={title} onClear={chatAgent.clear} onExport={chatAgent.exportHistory} disabled={isDisabled} renderActions={() => headerExtraNode} />
+      ? <Header title={title} onClear={chatAgent.clear} clearTitle={chatAgent.source === "websocket" ? lang.header.clearContext() : undefined} onExport={chatAgent.exportHistory} disabled={isDisabled} renderActions={() => headerExtraNode} />
       : null;
 
   const todoComponent = chatAgent.todoArea;
@@ -469,6 +470,7 @@ const ChatPanel = forwardRef<ChatPanelRef, ChatPanelProps>(({
               renderFooter={scrollWithSender ? () => <>{runningBarNode}{inputAreaNode}</> : undefined}
               collapseCursor={collapseCursor ? { ...collapseCursor, hasMore, isLoadingMore } : (hasMore ? { visibleStartIndex: 0, collapsedCount: 0, hasMore, isLoadingMore } : undefined)}
               onExpandHistory={onExpandHistory}
+              onToggleClearHistory={onToggleClearHistory}
               onLoadMoreHistory={onLoadMoreHistory}
             />
           </div>

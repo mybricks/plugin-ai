@@ -345,6 +345,8 @@ export interface TurnRecord {
    * 对应 turn 并移除占位。完整 turn（含合并结果）不会有此标记。
    */
   partialTurn?: boolean;
+  /** 服务端 clear 消息转换的上下文分界，不属于普通对话。 */
+  contextClear?: string;
   /** 本轮唯一 ID */
   id: string;
   /** 用户发起本轮的时间（Unix ms） */
