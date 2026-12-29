@@ -3,6 +3,7 @@ import { DEFAULT_CONFIG_DIR_NAME, getConfigDirPattern } from "../../../agent/src
 import type { PromptSections } from "../../../kit/src";
 import type { RequestAsStreamFn } from "../../../request/src";
 import type { DisabledHandler } from "../disabled-handler";
+import type { TeamMemberState } from "../ui/chat/chat-panel/session-status";
 import type { Designer, SandboxChipConfig, SandboxChipsConfig, SandboxChipRecordConfig, MentionProvider } from "./types";
 import { registerChipRemoveHandlers } from "./chip-remove";
 import { chipRegistry } from "./chip-registry";
@@ -61,6 +62,8 @@ export interface RemoteAgentConfig {
   sessionId?: string;
   /** 服务端分配 sessionId 时回调，由宿主保存并在下次传入。（仅 websocket 类型） */
   onSessionCreated?: (sessionId: string) => void | Promise<void>;
+  /** 团队成员状态快照（仅 websocket 类型）。 */
+  onTeamStateChange?: (members: TeamMemberState[]) => void;
 }
 
 export interface AgentRuntimeConfig {

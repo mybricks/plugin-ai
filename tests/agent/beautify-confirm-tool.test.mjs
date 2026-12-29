@@ -89,10 +89,11 @@ test('onBeautifyConfirmed failures do not fail the tool call', async () => {
 
 const readSource = (file) => readFile(new URL(`../../packages/${file}`, import.meta.url), 'utf8');
 
-test('beautify tools are exported for the host to opt in', async () => {
+test('confirmation remains available but no longer exposes the demand-change tool', async () => {
   const source = await readSource('agent/src/index.ts');
   assert.match(source, /createBeautifyConfirm: createBeautifyConfirmTool/);
-  assert.match(source, /createBeautifyChange: createBeautifyChangeTool/);
+  assert.doesNotMatch(source, /createBeautifyChange|BEAUTIFY_CHANGE_TOOL_NAME/);
+  assert.doesNotMatch(createBeautifyConfirmTool({}).description, /beautify-change/);
 });
 
 test('generic remote connection does not register beautify tools by itself', async () => {

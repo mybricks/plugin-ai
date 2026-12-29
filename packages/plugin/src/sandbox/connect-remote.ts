@@ -304,6 +304,7 @@ export function connectToRemoteAI(
       historyKey: agentKey,
       getSeedMessages: buildSeedMessages,
       onSessionCreated: remoteAgent.onSessionCreated,
+      onTeamStateChange: remoteAgent.onTeamStateChange,
     });
     agentRef.current = agent;
     agent.start(); // 依赖绑定完成后再触发历史加载

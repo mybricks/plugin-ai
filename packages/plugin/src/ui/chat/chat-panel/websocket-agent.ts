@@ -20,7 +20,7 @@ import type { AgentRuntimeState } from "../../../context/agent-runtime";
 import type { Attachment } from "../../../../../agent/src/types";
 import { normalizeAttachments } from "../../../../../agent/src/types";
 import { sanitizeFileName } from "../../components/attachments/attachmentMeta";
-import { WEBSOCKET_AGENT_SESSION_STAGE } from "./session-status";
+import { WEBSOCKET_AGENT_SESSION_STAGE, type TeamMemberState } from "./session-status";
 import { SteerChannel, type SteerParams } from "./websocket-agent-steer";
 import { parseSseEvent } from "./sse-parser";
 
@@ -85,6 +85,8 @@ export interface WebSocketAgentRuntimeOptions {
   getSessionId?: () => string | undefined;
   /** 服务端分配了 sessionId 时回调，由宿主负责保存；本类不做任何持久化。 */
   onSessionCreated?: (sessionId: string) => void | Promise<void>;
+  /** 向宿主同步团队成员原始状态，轮次结束时清空。 */
+  onTeamStateChange?: (members: TeamMemberState[]) => void;
 }
 
 interface WebSocketAgentRequestAICommonParams {
@@ -201,7 +203,8 @@ export class WebSocketAgent {
    * 团队成员的原始状态：member → RUNNING/DONE/FAILED（来自 team_round_update / team_member_state）。
    * 展示文案由 UI 层（session-status）负责映射。
    */
-  private readonly teamStatus = new Map<string, "RUNNING" | "DONE" | "FAILED">();
+  private readonly teamStatus = new Map<string, TeamMemberState["status"]>();
+  private readonly onTeamStateChange?: (members: TeamMemberState[]) => void;
   private state: AgentRuntimeState = { running: false };
   private readonly getSessionIdForHistory?: () => string | undefined;
   private readonly onSessionCreated?: (sessionId: string) => void | Promise<void>;
@@ -220,6 +223,7 @@ export class WebSocketAgent {
     this.getSeedMessages = runtime.getSeedMessages;
     this.getSessionIdForHistory = runtime.getSessionId;
     this.onSessionCreated = runtime.onSessionCreated;
+    this.onTeamStateChange = runtime.onTeamStateChange;
     this.historyManager = new HistoryManager({
       history: runtime.history ?? null,
       key: runtime.history ? (runtime.historyKey ?? this.key) : undefined,
@@ -388,7 +392,7 @@ export class WebSocketAgent {
     this.turns.push(turn);
     this.activeTurnId = turnId;
     // 新一轮开始：清空上一轮的成员/轮状态，避免"已完成"残留。
-    this.teamStatus.clear();
+    this.clearTeamStatus();
     this.setMode(params.mode ?? AgentModeEnum.Build, "requestAI");
 
     await this.hooks?.beforeTurn?.({
@@ -452,6 +456,21 @@ export class WebSocketAgent {
         : { key: WEBSOCKET_AGENT_SESSION_STAGE.AWAITING_MODEL },
     };
     for (const listener of this.stateListeners) listener(this.state);
+    this.reportTeamState(entries);
+  }
+
+  private reportTeamState(members: TeamMemberState[]): void {
+    try {
+      this.onTeamStateChange?.(members.map(member => ({ ...member })));
+    } catch (error) {
+      console.warn("[WebSocketAgent] onTeamStateChange failed:", error);
+    }
+  }
+
+  private clearTeamStatus(): void {
+    if (!this.teamStatus.size) return;
+    this.teamStatus.clear();
+    this.reportTeamState([]);
   }
 
   /** 统一计算运行态：有轮在跑或有 steer 在途 → running；否则置空闲。 */
@@ -459,6 +478,7 @@ export class WebSocketAgent {
     const running = !!(this.activeTurnId || this.steerChannel.busy);
     const err = error !== undefined ? error : this.state.error;
     this.setState({ running, ...(err !== undefined ? { error: err } : {}) });
+    if (!running) this.clearTeamStatus();
   }
 
   async retry(turnId: string): Promise<void> {
@@ -517,6 +537,7 @@ export class WebSocketAgent {
       throw new Error(this.closeSessionError ?? "清除会话失败，稍后重试");
     }
     this.turns.splice(0, this.turns.length);
+    this.clearTeamStatus();
     this.expirePendingWsCalls("会话已清空，工具调用已失效");
     this.socket?.close(1000);
     this.socket = null;
@@ -539,6 +560,7 @@ export class WebSocketAgent {
   dispose(): void {
     this.disposed = true;
     this.stopReconnect = true;
+    this.clearTeamStatus();
     this.expirePendingWsCalls("连接已关闭，工具调用已失效");
     this.clearTimers();
     this.socket?.close(1000);

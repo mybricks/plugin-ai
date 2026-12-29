@@ -1,5 +1,4 @@
 import type { Tool, ToolExecutionContext } from "../../types";
-import { BEAUTIFY_CHANGE_TOOL_NAME } from "../beautify-change";
 
 /**
  * 创建「需求确认」工具（ask-questions 同款 waitUIRender 模式）。
@@ -38,7 +37,7 @@ export function createBeautifyConfirmTool(callbacks: BeautifyConfirmCallbacks): 
     name: BEAUTIFY_CONFIRM_TOOL_NAME,
     description: `当需求尚未确认（仍在需求阶段）时调用本工具，在对话流中向用户展示「需求确认」卡片并阻塞等待用户操作。
 需求已确认并进入开发阶段后不要再调用本工具（当前处于什么阶段由你自行查询判断）。用户操作后本工具返回确认、取消或修改意见。
-若返回的是修改需求的意见：按意见修改需求文档，改完调用 ${BEAUTIFY_CHANGE_TOOL_NAME}，再次调用本工具请用户确认。`,
+若返回的是修改需求的意见：按意见修改需求文档，改完再次调用本工具请用户确认。`,
     parameters: { type: "object", properties: {} },
     async execute(_params: any, ctx?: ToolExecutionContext) {
       // 文档已出：通知宿主重拉中心区文档；刷新失败只记日志，不阻断确认按钮展示。
