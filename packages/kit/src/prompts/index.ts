@@ -27,12 +27,16 @@ export interface PromptSectionsAgent {
  * 开发规范相关提示词节。
  */
 export interface PromptSectionsDevelopeGuide {
+  /** 开发指南一级标题，默认「前端开发指南」 */
+  title?: string;
   /** 总体开发规则、画布宽度、页面/弹窗拆分等基础规范 */
   firstOfAll?: string;
   /** 系统注入的环境变量说明 */
   environmentVariablesSection?: string;
   /** 图标与图片资源的使用规范 */
   assetsUsageSection?: string;
+  /** 架构章节二级标题，默认「项目架构」 */
+  architectureTitle?: string;
   /** 项目目录结构、jsx/less/store 等文件编写规范 */
   architectureSection?: string;
   /** 示例代码块，展示典型开发模式 */

@@ -2,7 +2,6 @@ import type {
   GenerationOptions,
   GenerationSkillKey,
   GenerationToolKey,
-  PromptDocumentGuide,
   ResolvedGenerationCodeOptions,
   ResolvedGenerationOptions,
 } from './generation.types'
@@ -103,8 +102,4 @@ export const GENERATION_SKILL_NAMES_BY_KEY: Record<
 
 export const DISABLED_JS_DOC_VALIDATION_RULES = {
   ['jsdoc-check']: 'off',
-}
-
-export const EMPTY_DOCUMENT_GUIDE: PromptDocumentGuide = {
-  firstOfAll: '',
 }

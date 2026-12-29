@@ -2,7 +2,7 @@
 
 #### dataSource.ts
 
-项目根目录需要维护以下项目唯一文件：
+下列文件位于画布节点的 `/app` 路径下：
 
 ```text
 ├─ dataSource.ts       # 项目唯一文件，必须；正式环境数据
@@ -12,7 +12,7 @@ dataSource.ts 存放正式环境数据。
 
 ### 数据源使用
 
-所有正式数据（接口请求、静态数据）必须维护在 `dataSource.ts` 文件中，该文件放到根目录下。
+所有正式数据（接口请求、静态数据）必须维护在 `dataSource.ts` 文件中。
 
 通过继承 `DataSource` 基类并 `export default new MyDatasource()` 来声明数据源。
 
