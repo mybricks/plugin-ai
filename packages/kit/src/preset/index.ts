@@ -20,3 +20,4 @@ export { fullStackAppPromptSection } from "./full-stack-app";
 export type { FullStackAppDatabaseType, FullStackAppPromptBuilderOptions } from "./full-stack-app";
 
 export * from "./vibe-requirement";
+export * from "./vibe-canvas-skill";
