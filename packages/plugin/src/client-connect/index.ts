@@ -1,11 +1,13 @@
 import { createConnectionIndicator } from './indicator';
+import { resolveClientConnectUrl } from './connection-url';
 import { resolveSkillMeta, type SkillFile } from '../../../agent/src/code-agent/skills';
 import { buildSubAgentPrompt, filterSubAgentTools } from '../../../agent/src/sub-agent/config';
 import { hasEmbeddedIndicator, subscribeIndicatorPlacement, updateConnectionState } from './connection-state';
 import type { AgentHooks, SubAgentConfig, TurnRecord } from '../../../agent/src';
 
 export interface ClientConnectOptions {
-  port: number;
+  port?: number;
+  url?: string;
   signal?: AbortSignal;
 }
 
@@ -37,7 +39,9 @@ function formatSubAgentTools(tools: ScopedTool[]): string {
 
 /** Independent transport for exposing the current designer's tools. */
 export function connectClient(options: ClientConnectOptions, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: SkillAgent, hooks?: AgentHooks): () => void {
-  if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new Error('clientConnect.port must be an integer between 1 and 65535');
+  // 直接调用连接方法也要校验，避免绕过页面参数解析后将画布能力交给未知服务。
+  const connectionUrl = resolveClientConnectUrl(options.url ?? options.port);
+  if (!connectionUrl) throw new Error('clientConnect requires a valid port or allowed WSS URL');
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -155,7 +159,7 @@ export function connectClient(options: ClientConnectOptions, agent: ToolAgent, r
       await agent.initializePlugins?.();
       if (stopped) return;
       await refreshTools();
-      const ws = socket = new WebSocket(`ws://127.0.0.1:${options.port}/`);
+      const ws = socket = new WebSocket(connectionUrl);
       ws.onopen = () => {
         const url = new URL(window.location.href);
         url.searchParams.delete('connectTo');
@@ -267,9 +271,9 @@ export function getClientConnectPort(): number | undefined {
 
 // 每个页面只维护当前设计器的连接。
 let stopCurrentClient: (() => void) | undefined;
-export function connectCurrentClient(port: number, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: SkillAgent, hooks?: AgentHooks): () => void {
+export function connectCurrentClient(target: number | string, agent: ToolAgent, ready: Promise<unknown> | undefined, getGuide: () => Promise<string | null>, getSnapshot?: () => Promise<unknown>, skillAgent?: SkillAgent, hooks?: AgentHooks): () => void {
   stopCurrentClient?.();
-  const stopConnection = connectClient({ port }, agent, ready, getGuide, getSnapshot, skillAgent, hooks);
+  const stopConnection = connectClient(typeof target === 'number' ? { port: target } : { url: target }, agent, ready, getGuide, getSnapshot, skillAgent, hooks);
   const stop = () => {
     window.removeEventListener('pagehide', stop);
     stopConnection();
