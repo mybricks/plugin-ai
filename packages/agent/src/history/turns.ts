@@ -1,5 +1,10 @@
 import type { History, SubAgentTurnRecord, TurnRecord } from "../types";
 import { cloneHistoryValue } from "./snapshot";
+import { jsonStringifySafe } from "../utils/json";
+
+function snapshotForHistory<T>(value: T): T {
+  return JSON.parse(jsonStringifySafe(value)) as T;
+}
 
 /** 子 turn 与主 turn 共用同一个底层 History key，通过 parentTurnId 区分。 */
 export function isChildTurn(turn: TurnRecord): turn is SubAgentTurnRecord {
@@ -98,7 +103,7 @@ export class TurnsManager {
         return { turns: result, hasMore };
       },
       async append(_key, turn) {
-        const saved = child ? { ...turn, agentKey: child.agentKey, parentAgentKey: child.parentAgentKey, parentTurnId: child.parentTurnId, callId: child.callId, subAgentType: child.subAgentType, title: child.title, async: child.async, startTime: child.startTime } : turn;
+        const saved = snapshotForHistory(child ? { ...turn, agentKey: child.agentKey, parentAgentKey: child.parentAgentKey, parentTurnId: child.parentTurnId, callId: child.callId, subAgentType: child.subAgentType, title: child.title, async: child.async, startTime: child.startTime } : turn);
         await manager.write(async () => {
           if (child && manager.pending.has(saved.id)) await manager.history.update(manager.key, saved.id, saved);
           else await manager.history.append(manager.key, saved);
@@ -106,8 +111,8 @@ export class TurnsManager {
         });
       },
       async update(_key, id, patch) {
+        const saved = snapshotForHistory(child && id === child.id ? { ...patch, startTime: child.startTime } : patch);
         await manager.write(async () => {
-          const saved = child && id === child.id ? { ...patch, startTime: child.startTime } : patch;
           await manager.history.update(manager.key, id, saved);
           const current = manager.pending.get(id);
           if (current) manager.pending.set(id, { ...current, ...cloneHistoryValue(saved) });
