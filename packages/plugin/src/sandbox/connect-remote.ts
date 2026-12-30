@@ -6,6 +6,7 @@ import { ensureAIPanelOpen } from "../utils/ensure-ai-panel-open";
 import { HttpAgent } from "../ui/chat/chat-panel/remote/http-agent";
 import { createBuiltInSandboxPlugins } from "./plugins";
 import { createCheckStatusTool } from "./tools/check-status";
+import { getCanvasSkillsTools } from "./tools/get-canvas-skills";
 import type { Designer, Hooks, MentionProvider, SandboxChipsConfig } from "./types";
 import { injectPluginRuntimeContext, registerChips, registerMentions, type AgentRuntimeRef, type ConnectToAIResult, type PluginParams } from "./connect-shared";
 
@@ -35,7 +36,7 @@ export function connectToRemoteAI(
   { agentSandbox, pageAnalysis, designer, domainAudit, tasksManager, hooks, chips, mentions }: RemoteSandboxRegistration,
   params: PluginParams & { remoteAgent: NonNullable<PluginParams["remoteAgent"]> },
 ): ConnectToAIResult {
-  const { remoteAgent, disabledHandler, disabledModes, sender, plugins, tools, configDirName, llmPluginKey, agentRuntimeRefs, codeRules, designRules } = params;
+  const { remoteAgent, disabledHandler, disabledModes, sender, plugins, tools, configDirName, llmPluginKey, agentRuntimeRefs, codeRules, designRules, promptSections } = params;
   const resolvedConfigDirName = configDirName ?? DEFAULT_CONFIG_DIR_NAME;
   const agentKey = context.getAgentKey(comId);
   registerChips(agentKey, chips);
@@ -60,10 +61,11 @@ export function connectToRemoteAI(
   }
 
   const staticPlugins = runtimePlugins.filter((plugin): plugin is CodeAgentPlugin => typeof plugin !== "function");
+  const canvasTools = getCanvasSkillsTools(designer, runtimeRef.current?.promptSections ?? promptSections);
   const browserTools = collectBrowserTools({
     baseTools: [
-      ...(designer ? [createCheckStatusTool({ current: designer }), createInitProjectTool(agentSandbox)] : []),
-      ...(activeTools ?? []),
+      ...(designer ? [createCheckStatusTool({ current: designer }), ...canvasTools, createInitProjectTool(agentSandbox)] : []),
+      ...(activeTools ?? []).filter(tool => !(canvasTools.length && tool.name === "get_canvas_skills")),
     ],
     plugins: staticPlugins,
   });

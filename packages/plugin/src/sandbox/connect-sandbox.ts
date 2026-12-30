@@ -9,6 +9,7 @@ import { getPluginLocale } from "../i18n";
 import { createBuiltInSandboxPlugins } from "./plugins";
 import { createInitProjectTool } from "../../../agent/src/code-agent/tools";
 import { createCheckStatusTool } from "./tools/check-status";
+import { getCanvasSkillsTools } from "./tools/get-canvas-skills";
 import { attachFiles } from "./initial-files";
 import {
   type ConnectToAIResult,
@@ -216,7 +217,12 @@ export function connectToLocalSandbox(
     }) : agentSandbox.getContext?.bind(agentSandbox),
   };
 
-  const hostTools = designer ? [createCheckStatusTool({ current: designer }), createInitProjectTool(codeAgentSandbox)] : [];
+  const getHostTools = (config = runtimeRef.current): Tool[] => designer
+    ? [createCheckStatusTool({ current: designer }), ...getCanvasSkillsTools(designer, getRuntimePromptSections(config)), createInitProjectTool(codeAgentSandbox)]
+    : [];
+  const filterCanvasTool = (items: Tool[], host: Tool[]) => items.filter(tool => !(host.some(item => item.name === "get_canvas_skills") && tool.name === "get_canvas_skills"));
+  const hostTools = getHostTools(runtime);
+  const initialTools = filterCanvasTool(activeTools ?? [], hostTools);
 
   const agentOptions: import("../../../agent/src").CodeAgentOptions = {
     key: agentKey,
@@ -225,7 +231,7 @@ export function connectToLocalSandbox(
     request: (llmPluginKey ? context.createLLMRequest(llmPluginKey, agentKey) : undefined) ?? requestAsStream,
     sandbox: codeAgentSandbox,
     configDirName: resolvedConfigDirName,
-    tools: [...hostTools, ...(activeTools ?? [])],
+    tools: [...hostTools, ...initialTools],
     promptOptions,
     hooks: sandboxHooks,
     skills: runtimeSkills,
@@ -273,14 +279,15 @@ export function connectToLocalSandbox(
   const workspaceReady = attachFiles(agent, { sandbox: agentSandbox, initialFiles });
   context.aiQueue.setRequestGuard(agent, requestGuard);
 
-  if (!isCustomAgent(createAgent)) {
+  if ((agent as any)._base && typeof (agent as any)._rebuildDynamicTools === "function") {
     const baseTools = (agent as any)._base.tools as Tool[];
-    const builtinTools = baseTools.slice(0, baseTools.length - (activeTools?.length ?? 0));
+    const builtinTools = baseTools.slice(0, baseTools.length - hostTools.length - initialTools.length);
     runtimeRef.apply = (config) => {
-      const nextTools = getRuntimeTools(config) ?? [];
+      const nextHostTools = getHostTools(config);
+      const nextTools = filterCanvasTool(getRuntimeTools(config) ?? [], nextHostTools);
       const nextSkills = getRuntimeSkills(config) ?? [];
       (agent as any)._base.skills = nextSkills;
-      (agent as any)._base.tools = [...builtinTools, ...nextTools];
+      (agent as any)._base.tools = [...builtinTools, ...nextHostTools, ...nextTools];
       (agent as any)._rebuildDynamicTools();
       agent.setPromptOptions(promptSectionsAdaptToPromptOption(getRuntimePromptSections(config)));
     };

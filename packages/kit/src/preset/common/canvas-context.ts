@@ -6,8 +6,6 @@ interface CanvasNodeDescription {
   skill: { name: string };
 }
 
-export type CanvasNodeReader = () => readonly CanvasNodeDescription[] | Promise<readonly CanvasNodeDescription[]>;
-
 function formatPrototypeCanvas(canvas: CanvasNodeDescription): string {
   return `${canvas.title}
 type: ${canvas.type}

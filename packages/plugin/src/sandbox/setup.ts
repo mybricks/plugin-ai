@@ -9,7 +9,7 @@ import {
 import type { AgentSandbox, CreateAgentSandboxFromV1Options, SandboxV1 } from "../../../agent/src";
 import { DisabledHandler, type DisabledRequestHandler } from "../disabled-handler";
 import type { Tool, CodeAgentPluginInput, History, TurnSender, SkillFile, UnifiedFile, AgentOptions, AgentMode, ChatChipInstance } from "../../../agent/src";
-import { createCanvasSkillsTool, type PromptSections } from "../../../kit/src";
+import type { PromptSections } from "../../../kit/src";
 import type { RequestAsStreamFn } from "../../../request/src";
 import type { Designer, RegistSandBoxConfig, SandboxChipConfig, SandboxChipsConfig } from "./types";
 import { LoadingView, type ComChatStartViewProps, type CanvasStartViewProps, type LoadingViewProps } from "../ui/chat";
@@ -342,11 +342,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
           tasksManager: config.tasksManager,
         }, { ...pluginParams, remoteAgent });
       } else {
-        const { designer } = config;
-        const localParams = clientConnectTarget !== undefined && designer?.getMultiCanvasesList
-          ? { ...pluginParams, tools: [...(tools ?? []), createCanvasSkillsTool(designer.getMultiCanvasesList.bind(designer))] }
-          : pluginParams;
-        result = connectToLocalSandbox(comId, config, localParams);
+        result = connectToLocalSandbox(comId, config, pluginParams);
       }
       if (typeof window !== "undefined") {
         const key = context.getAgentKey(comId);

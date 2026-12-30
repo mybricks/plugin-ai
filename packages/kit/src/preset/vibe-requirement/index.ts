@@ -1,7 +1,6 @@
 // Copied from @ks-aicode/agent-presets scenes/page. Keep prompt text and
 // generation behavior aligned with the source when updating this preset.
 import type { CodeAgentPlugin } from '../../../../agent/src'
-import type { CanvasNodeReader } from '../common/canvas-context'
 import promptSections from './prompts/react/index'
 
 export * from './runtime'
@@ -461,7 +460,7 @@ function uniqueItemsByName<T extends PageGenerationRuntimeItem>(
 }
 
 // Existing hosts still call this factory. The development guide now owns the canvas context.
-export function createVibeRequirementCanvasPlugin(_getCanvasNodes: CanvasNodeReader): CodeAgentPlugin {
+export function createVibeRequirementCanvasPlugin(): CodeAgentPlugin {
   return { name: 'vibe-requirement-canvas-context' }
 }
 

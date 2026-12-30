@@ -1,6 +1,6 @@
-import type { CodeAgentPlugin, CodeAgentPluginInput, Tool } from "../../../../agent/src";
+import type { CodeAgentPlugin, CodeAgentPluginInput } from "../../../../agent/src";
 import type { PromptSections } from "../../prompts";
-import { buildCanvasExtensionList, type CanvasNodeReader } from "../common/canvas-context";
+import { buildReactPromptSections, resolveGenerationOptions } from "../vibe-requirement";
 import identitySection from "./prompts/identitySection.md";
 import canvasTypeCreatorSkillMarkdown from "./prompts/canvas-type-creator/SKILL.md";
 
@@ -10,34 +10,20 @@ export const canvasTypeCreatorSkill = {
   files: [{ path: "SKILL.md", content: canvasTypeCreatorSkillMarkdown }],
 };
 
-export function createCanvasSkillsTool(getCanvasNodes: CanvasNodeReader): Tool {
-  return {
-    name: "get_canvas_skills",
-    description: "获取当前可用的扩展画布节点类型、使用时机和对应的 Skill 名称。",
-    parameters: { type: "object", properties: {} },
-    async execute() {
-      const nodes = await getCanvasNodes();
-      return { output: nodes ? buildCanvasExtensionList(nodes) : "（画布节点列表不可用）" };
-    },
-  };
-}
-
-export function createVibeCanvasSkillCanvasPlugin(getCanvasNodes: CanvasNodeReader): CodeAgentPlugin {
+export function createVibeCanvasSkillCanvasPlugin(): CodeAgentPlugin {
   return {
     name: "vibe-canvas-skill-context",
     skills: [canvasTypeCreatorSkill],
-    tools: [createCanvasSkillsTool(getCanvasNodes)],
   };
 }
 
 interface VibeCanvasSkillAgentOptionBuilderOptions {
   key: string;
-  getCanvasNodes: CanvasNodeReader;
   plugins?: CodeAgentPluginInput[];
 }
 
 type VibeCanvasSkillAgentOptionBuilderResult<T extends VibeCanvasSkillAgentOptionBuilderOptions> =
-  Omit<T, "getCanvasNodes" | "promptSections" | "plugins"> & {
+  Omit<T, "promptSections" | "plugins"> & {
     promptSections: PromptSections;
     plugins: CodeAgentPluginInput[];
   };
@@ -46,19 +32,21 @@ type VibeCanvasSkillAgentOptionBuilderResult<T extends VibeCanvasSkillAgentOptio
 export function vibeCanvasSkillAgentOptionBuilder<T extends VibeCanvasSkillAgentOptionBuilderOptions>(
   options: T,
 ): VibeCanvasSkillAgentOptionBuilderResult<T> {
-  const { getCanvasNodes, plugins, ...restOptions } = options;
+  const { plugins, ...restOptions } = options;
   return {
     ...restOptions,
     promptSections: createVibeCanvasSkillPromptSections(),
-    plugins: [createVibeCanvasSkillCanvasPlugin(getCanvasNodes), ...(plugins ?? [])],
+    plugins: [createVibeCanvasSkillCanvasPlugin(), ...(plugins ?? [])],
   } as VibeCanvasSkillAgentOptionBuilderResult<T>;
 }
 export function createVibeCanvasSkillPromptSections(): PromptSections {
+  const prototypeSections = buildReactPromptSections(resolveGenerationOptions().code);
   return {
     agent: {
       identitySection: identitySection.trim(),
       usingToolsSection: "",
     },
-    developeGuide: { firstOfAll: "", canvasNodeShowType: "tool" },
+    developeGuide: { ...prototypeSections.developeGuide, canvasNodeShowType: "tool" },
+    documentGuide: prototypeSections.documentGuide,
   };
 }
