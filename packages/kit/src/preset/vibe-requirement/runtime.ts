@@ -1,4 +1,4 @@
-import type { PageGenerationRuntimeItem } from './generation.types'
+import type { PageGenerationRuntimeItem } from './index'
 
 export const PAGE_CODE_GENERATION_STATUS_RULE =
   '每次完成代码生成后，必须调用 check-status 检查当前项目状态，确认没有错误。'
