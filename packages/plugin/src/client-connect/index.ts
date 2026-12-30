@@ -1,4 +1,5 @@
 import { createConnectionIndicator } from './indicator';
+import { resolveClientConnectUrl } from './connection-url';
 import { resolveSkillMeta, type SkillFile } from '../../../agent/src/code-agent/skills';
 import { buildSubAgentPrompt, filterSubAgentTools } from '../../../agent/src/sub-agent/config';
 import {
@@ -13,7 +14,8 @@ import type {
 } from '../../../agent/src';
 
 export interface ClientConnectOptions {
-  port: number;
+  port?: number;
+  url?: string;
   agent: ToolAgent;
   ready?: Promise<unknown>;
   getGuide: () => Promise<string | null>;
@@ -76,11 +78,11 @@ function formatSubAgentTools(tools: ScopedTool[]): string {
 
 /** Independent transport for exposing the current designer's tools. */
 export function connectClient(options: ClientConnectOptions): () => void {
-  const { port, agent, ready, getGuide, getSnapshot, skillAgent, hooks, signal } =
+  const { agent, ready, getGuide, getSnapshot, skillAgent, hooks, signal } =
     options;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('clientConnect.port must be an integer between 1 and 65535');
-  }
+  // 直接调用连接方法也要校验，避免绕过页面参数解析后将画布能力交给未知服务。
+  const connectionUrl = resolveClientConnectUrl(options.url ?? options.port);
+  if (!connectionUrl) throw new Error('clientConnect requires a valid port or allowed WSS URL');
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -261,7 +263,7 @@ export function connectClient(options: ClientConnectOptions): () => void {
       await agent.initializePlugins?.();
       if (stopped) return;
       await refreshTools();
-      const ws = (socket = new WebSocket(`ws://127.0.0.1:${port}/`));
+      const ws = (socket = new WebSocket(connectionUrl));
       ws.onopen = () => {
         const url = new URL(window.location.href);
         url.searchParams.delete('connectTo');

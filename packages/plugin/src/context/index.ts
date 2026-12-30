@@ -166,7 +166,7 @@ class Context {
    * - { message, meta }：message 中可含 [[chip:id]] 占位符，meta.chips 提供实例数据
    */
   async appendInput(comId: string, input: string | SendToAgentParams | { message: string; meta?: { chips?: import("../../../agent/src").ChatChipInstance[] }; animation?: boolean }): Promise<boolean> {
-    if (this.pluginParams.clientConnectPort !== undefined && window.parent !== window) {
+    if ((this.pluginParams.clientConnectPort !== undefined || this.pluginParams.clientConnectUrl !== undefined) && window.parent !== window) {
       const params = typeof input === "string" ? { message: input } : input;
       const formatted = chipRegistry.formatRequestParams(params);
       try {

@@ -243,6 +243,7 @@ declare global {
 
 export interface SetupSandboxParams {
   clientConnectPort?: number;
+  clientConnectUrl?: string;
   getDesignerSnapshot?: () => Promise<unknown>;
   skillAgent?: SkillAgent;
   createAgent?: import("./connect-shared").CreateAgent;
@@ -305,7 +306,8 @@ export interface SetupSandboxParams {
  * 挂载 window._sandbox_（connectToAI / helpers / config）。
  */
 export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController {
-  const { createAgent, clientConnectPort, getDesignerSnapshot, skillAgent, requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles, skills, plugins, promptSections, tools, availableLibraries, themes, componentRuntime, disallowedDebugEnvs, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, onDisabledRequest, history, remoteAgent, sender } = params;
+  const { createAgent, clientConnectPort, clientConnectUrl, getDesignerSnapshot, skillAgent, requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles, skills, plugins, promptSections, tools, availableLibraries, themes, componentRuntime, disallowedDebugEnvs, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, onDisabledRequest, history, remoteAgent, sender } = params;
+  const clientConnectTarget = clientConnectUrl ?? clientConnectPort;
   const resolvedConfigDirName = configDirName ?? DEFAULT_CONFIG_DIR_NAME;
   // 空数组与某些应用产生的 App 空文件组合都视为无效快照，本地与远程 Agent 均不读取。
   const syncableInitialFiles = getSyncableInitialFiles(initialFiles);
@@ -341,7 +343,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
         }, { ...pluginParams, remoteAgent });
       } else {
         const { designer } = config;
-        const localParams = clientConnectPort !== undefined && designer?.getMultiCanvasesList
+        const localParams = clientConnectTarget !== undefined && designer?.getMultiCanvasesList
           ? { ...pluginParams, tools: [...(tools ?? []), createCanvasSkillsTool(designer.getMultiCanvasesList.bind(designer))] }
           : pluginParams;
         result = connectToLocalSandbox(comId, config, localParams);
@@ -349,10 +351,11 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
       if (typeof window !== "undefined") {
         const key = context.getAgentKey(comId);
         const agent = context.agentMap.get(key) as any;
-        if (agent && clientConnectPort !== undefined) {
+        if (agent && clientConnectTarget !== undefined) {
           const getPromptSections = () => agentRuntimeRefs.get(key)?.current?.promptSections ?? promptSections;
           connectCurrentClient({
             port: clientConnectPort,
+            url: clientConnectUrl,
             agent,
             ready: result.workspaceReady,
             getGuide: () => buildDesignerDevelopmentContext({
