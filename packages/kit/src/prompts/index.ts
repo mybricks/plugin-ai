@@ -17,6 +17,8 @@ export {
 export interface PromptSectionsAgent {
   /** Agent 身份定位描述，说明助手的角色与能力范围 */
   identitySection?: string;
+  /** 当前项目的描述和工作背景 */
+  projectSection?: string;
   /** 工具使用规范，描述何时、如何调用各类工具 */
   usingToolsSection?: string;
   /** 固定工作流程；无配置时不注入。 */

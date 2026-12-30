@@ -2,6 +2,7 @@ import type { CodeAgentPlugin, CodeAgentPluginInput } from "../../../../agent/sr
 import type { PromptSections } from "../../prompts";
 import { buildReactPromptSections, resolveGenerationOptions } from "../vibe-requirement";
 import identitySection from "./prompts/identitySection.md";
+import projectSection from "./prompts/projectSection.md";
 import canvasTypeCreatorSkillMarkdown from "./prompts/canvas-type-creator/SKILL.md";
 
 export const canvasTypeCreatorSkill = {
@@ -44,6 +45,7 @@ export function createVibeCanvasSkillPromptSections(): PromptSections {
   return {
     agent: {
       identitySection: identitySection.trim(),
+      projectSection: projectSection.trim(),
       usingToolsSection: "",
     },
     developeGuide: { ...prototypeSections.developeGuide, canvasNodeShowType: "tool" },

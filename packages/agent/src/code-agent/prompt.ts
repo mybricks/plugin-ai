@@ -11,6 +11,8 @@ import { BASH_TOOL_NAME } from "./tools";
 export interface CodeAgentPromptOptions {
   /** 覆盖默认的身份定位描述 */
   identitySection?: string;
+  /** 当前项目的描述和工作背景。 */
+  projectSection?: string;
   /** 覆盖默认的工具使用规范描述 */
   usingToolsSection?: string;
   /** 可选的固定工作流程；未提供时不注入。 */
@@ -20,6 +22,7 @@ export interface CodeAgentPromptOptions {
 export function getCodeAgentSystemPrompt(opts?: CodeAgentPromptOptions, locale = "zh"): string {
   const sections = [
     getIdentitySection(opts?.identitySection),
+    opts?.projectSection?.trim(),
     getDoingTasksSection(),
     getUsingToolsSection(opts?.usingToolsSection),
     opts?.workflowSection?.trim(),
