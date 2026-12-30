@@ -1,7 +1,7 @@
 import React from "react";
 import { isCustomAgent } from "../agent-selection";
 import { connectCurrentClient, type SkillAgent } from "../client-connect";
-import { buildCanvasSkillsAttachment, buildDesignerDevelopmentContext } from "./development-context";
+import { buildDesignerDevelopmentContext } from "./development-context";
 import {
   createAgentSandboxFromV1,
   DEFAULT_CONFIG_DIR_NAME,
@@ -9,7 +9,7 @@ import {
 import type { AgentSandbox, CreateAgentSandboxFromV1Options, SandboxV1 } from "../../../agent/src";
 import { DisabledHandler, type DisabledRequestHandler } from "../disabled-handler";
 import type { Tool, CodeAgentPluginInput, History, TurnSender, SkillFile, UnifiedFile, AgentOptions, AgentMode, ChatChipInstance } from "../../../agent/src";
-import type { PromptSections } from "../../../kit/src";
+import { createCanvasSkillsTool, type PromptSections } from "../../../kit/src";
 import type { RequestAsStreamFn } from "../../../request/src";
 import type { Designer, RegistSandBoxConfig, SandboxChipConfig, SandboxChipsConfig } from "./types";
 import { LoadingView, type ComChatStartViewProps, type CanvasStartViewProps, type LoadingViewProps } from "../ui/chat";
@@ -314,7 +314,6 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
     onDisabledRequest,
   });
   const agentRuntimeRefs = new Map<string, AgentRuntimeRef>();
-
   const pluginParams: PluginParams = {
     createAgent, requestAsStream, llmPluginKey, virtualFiles, configDirName, initialFiles: syncableInitialFiles, skills, plugins, promptSections, tools, codeRules, designRules, getUserContextMessage, projectContext, formatUserMessage, disabledModes, mask, disabledHandler, history, remoteAgent, sender, agentRuntimeRefs,
   };
@@ -341,28 +340,28 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
           tasksManager: config.tasksManager,
         }, { ...pluginParams, remoteAgent });
       } else {
-        result = connectToLocalSandbox(comId, config, pluginParams);
+        const { designer } = config;
+        const localParams = clientConnectPort !== undefined && designer?.getMultiCanvasesList
+          ? { ...pluginParams, tools: [...(tools ?? []), createCanvasSkillsTool(designer.getMultiCanvasesList.bind(designer))] }
+          : pluginParams;
+        result = connectToLocalSandbox(comId, config, localParams);
       }
       if (typeof window !== "undefined") {
         const key = context.getAgentKey(comId);
         const agent = context.agentMap.get(key) as any;
         if (agent && clientConnectPort !== undefined) {
+          const getPromptSections = () => agentRuntimeRefs.get(key)?.current?.promptSections ?? promptSections;
           connectCurrentClient({
             port: clientConnectPort,
             agent,
             ready: result.workspaceReady,
             getGuide: () => buildDesignerDevelopmentContext({
               designer: config.designer,
-              promptSections: agentRuntimeRefs.get(key)?.current?.promptSections ?? promptSections,
+              promptSections: getPromptSections(),
               codeRules,
               designRules,
             }),
             getSnapshot: getDesignerSnapshot,
-            getAttachments: async () => {
-              const canvasNodes = await config.designer?.getMultiCanvasesList?.();
-              const canvasSkills = buildCanvasSkillsAttachment(canvasNodes);
-              return canvasSkills ? [canvasSkills] : [];
-            },
             skillAgent,
             hooks: config.hooks,
           });

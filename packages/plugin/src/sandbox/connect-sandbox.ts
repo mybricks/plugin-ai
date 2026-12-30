@@ -1,7 +1,7 @@
 import { CodeAgent, DEFAULT_CONFIG_DIR_NAME, IDBHistory, isFileExcluded } from "../../../agent/src";
 import type { AgentSandbox, AgentSandboxFileEntry, AgentSandboxListOptions, Tool, UnifiedFile, AttachmentContextItem } from "../../../agent/src";
 import { buildDirectoryInfoSection, buildProjectInfoSection, promptSectionsAdaptToPromptOption, readGitBranchInfoFromSandbox } from "../../../kit/src";
-import { buildCanvasSkillsAttachment, buildDesignerDevelopmentContext } from "./development-context";
+import { buildDesignerDevelopmentContext } from "./development-context";
 import type { Hooks, RegistSandBoxConfig } from "./types";
 import { context } from "../context";
 import { isCustomAgent } from "../agent-selection";
@@ -251,9 +251,6 @@ export function connectToLocalSandbox(
         })
         : buildProjectInfoSection(files, { ignoredDirectories: [resolvedConfigDirName] });
       if (projectInfo) items.push({ key: "project", content: projectInfo, dedupThreshold: 0.5 });
-      const canvasNodes = await designer?.getMultiCanvasesList?.();
-      const canvasSkills = buildCanvasSkillsAttachment(canvasNodes);
-      if (canvasSkills) items.push(canvasSkills);
       const custom = await getUserContextMessage?.();
       if (custom) items.push({ key: "custom", content: custom });
       return items;

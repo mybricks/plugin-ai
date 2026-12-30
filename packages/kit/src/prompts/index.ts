@@ -27,6 +27,11 @@ export interface PromptSectionsAgent {
  * 开发规范相关提示词节。
  */
 export interface PromptSectionsDevelopeGuide {
+  /**
+   * @experimental 临时控制扩展画布节点的展示方式，后续会从此处移除。
+   * 这部分提示词定义 Agent 要做什么样的工作，应归入系统提示词。
+   */
+  canvasNodeShowType?: "inline" | "tool";
   /** 开发指南一级标题，默认「前端开发指南」 */
   title?: string;
   /** 总体开发规则、画布宽度、页面/弹窗拆分等基础规范 */

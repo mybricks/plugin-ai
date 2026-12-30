@@ -1,6 +1,5 @@
-import { buildDevelopmentGuideContext, type PromptSections } from "../../../kit/src";
-import type { AttachmentContextItem } from "../../../agent/src";
-import type { CanvasNodeContext, Designer } from "./types";
+import { buildCanvasNodesContent, buildDevelopmentGuideContext, type PromptSections } from "../../../kit/src";
+import type { Designer } from "./types";
 
 const multiCanvasesGuide = `# 无限画布
 
@@ -40,39 +39,6 @@ type: <canvas_type> # 参考可用的画布节点类型
 2. 代码工程类，除了参考节点说明，还要遵循整体的开发规范，注意此时开发规范都限定在了某一个画布文件夹下；
 `;
 
-function buildMultiCanvasContext(prototypeCanvas?: Pick<CanvasNodeContext, "type" | "title" | "whenToUse">): string {
-  return [
-    multiCanvasesGuide,
-    "画布类型主要包含以下两类，内置类型和拓展类型",
-    prototypeCanvas ? `1.内置类型：原型画布
-${prototypeCanvas.title}
-type: ${prototypeCanvas.type}
-使用时机：${prototypeCanvas.whenToUse}` : null,
-    "2. 扩展类型节点见 canvas-skills 附件，使用 use_skill 读取开发说明。",
-  ].filter(Boolean).join("\n\n");
-}
-
-export function buildCanvasSkillsAttachment(canvasNodes?: readonly CanvasNodeContext[]): AttachmentContextItem | undefined {
-  if (!canvasNodes) return;
-
-  const nodes = canvasNodes.filter(node => !node.isPrototypeCanvas).sort((a, b) => a.type.localeCompare(b.type));
-  const entries = nodes.map(({ type, title, whenToUse, skill }) => [
-    `## ## ${title}`,
-    skill.name === type ? `canvas-type=${type}` : `canvas-type=${type}\nskill-name=${skill.name}`,
-    whenToUse,
-  ].filter(Boolean).join("\n\n"));
-
-  return {
-    key: "canvas-skills",
-    content: [
-      "# 可用扩展画布节点（canvas-skills）",
-      "使用节点前调用 use_skill，传入 skill-name，未列出时用 canvas-type。",
-      ...(entries.length ? entries : ["当前没有可用的扩展画布节点。"]),
-    ].join("\n\n"),
-    dedupThreshold: 0,
-  };
-}
-
 /** 为 Agent 和客户端统一组装宿主提供的开发上下文。 */
 export async function buildDesignerDevelopmentContext(options: {
   designer?: Designer;
@@ -85,9 +51,9 @@ export async function buildDesignerDevelopmentContext(options: {
     designer?.getEffectiveLibraries() ?? [],
     designer?.getMultiCanvasesList?.(),
   ]);
-
   const guide = buildDevelopmentGuideContext({ promptSections, codeRules, designRules, libraries });
+  if (!canvasNodes) return guide;
 
-  const prototypeCanvas = canvasNodes?.find(node => node.isPrototypeCanvas);
-  return [canvasNodes ? buildMultiCanvasContext(prototypeCanvas) : null, guide].filter(Boolean).join("\n\n") || null;
+  const canvasGuide = buildCanvasNodesContent(canvasNodes, promptSections?.developeGuide?.canvasNodeShowType);
+  return [multiCanvasesGuide.trimEnd(), canvasGuide, guide].filter(Boolean).join("\n\n");
 }

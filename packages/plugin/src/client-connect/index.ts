@@ -8,7 +8,6 @@ import {
 } from './connection-state';
 import type {
   AgentHooks,
-  AttachmentContextItem,
   SubAgentConfig,
   TurnRecord,
 } from '../../../agent/src';
@@ -19,7 +18,6 @@ export interface ClientConnectOptions {
   ready?: Promise<unknown>;
   getGuide: () => Promise<string | null>;
   getSnapshot?: () => Promise<unknown>;
-  getAttachments: () => Promise<AttachmentContextItem[]>;
   skillAgent?: SkillAgent;
   hooks?: AgentHooks;
   signal?: AbortSignal;
@@ -78,7 +76,7 @@ function formatSubAgentTools(tools: ScopedTool[]): string {
 
 /** Independent transport for exposing the current designer's tools. */
 export function connectClient(options: ClientConnectOptions): () => void {
-  const { port, agent, ready, getGuide, getSnapshot, getAttachments, skillAgent, hooks, signal } =
+  const { port, agent, ready, getGuide, getSnapshot, skillAgent, hooks, signal } =
     options;
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('clientConnect.port must be an integer between 1 and 65535');
@@ -327,7 +325,6 @@ export function connectClient(options: ClientConnectOptions): () => void {
               result = {
                 tools: await refreshTools(),
                 skills: await getSkills(),
-                attachments: await getAttachments(),
               };
             } else if (message.type === 'development-guide') {
               result = await getGuide();

@@ -21,3 +21,4 @@ export type { FullStackAppDatabaseType, FullStackAppPromptBuilderOptions } from 
 
 export * from "./vibe-requirement";
 export * from "./vibe-canvas-skill";
+export { buildCanvasNodesContent } from "./common/canvas-context";
