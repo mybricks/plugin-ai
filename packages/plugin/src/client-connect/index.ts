@@ -74,7 +74,7 @@ function formatSystem(tools: ClientToolDefinition[], skills: Array<{ name: strin
   ].filter(Boolean).join('\n\n')).join('\n\n');
   const skillCatalog = skills.map(skill =>
     `- ${skill.name}${skill.description ? `：${skill.description}` : ''}${skill.whenToUse ? `（适用场景：${skill.whenToUse}）` : ''}${skill.activation === 'manual' ? '（仅用户明确要求时使用）' : skill.activation === 'always' ? '（默认启用）' : ''}${skill.activation === 'always' && skill.content ? `\n\n${skill.content}` : ''}`,
-  ).join('\n\n');
+  ).join('\n');
   return [projectSection?.trim(), '## 可用工具', catalog || '当前没有可用工具。', '## 可用 Skill', skillCatalog || '当前没有可用 Skill。'].filter(Boolean).join('\n\n');
 }
 
