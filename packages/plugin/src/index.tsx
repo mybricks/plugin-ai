@@ -16,7 +16,8 @@ import { createUnderstandAnyCorePlugin } from "../../kit/src/plugins/understand-
 import { context } from "./context";
 import { lang } from "./i18n";
 import { setupSandbox } from "./sandbox";
-import { getClientConnectPort, type SkillAgent } from "./client-connect";
+import type { SkillAgent } from "./client-connect";
+import { getClientConnectTarget } from "./client-connect/connection-url";
 import { createClientAgent } from "./client-connect/client-agent";
 import { isCustomAgent } from "./agent-selection";
 import { chipRegistry } from "./sandbox/setup";
@@ -323,9 +324,11 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
     mentions,
   } = params;
 
-  const clientConnectPort = getClientConnectPort();
-  const createAgent = clientConnectPort !== undefined ? createClientAgent : inputCreateAgent;
-  const remoteAgent = clientConnectPort !== undefined ? undefined : inputRemoteAgent;
+  const clientConnectTarget = getClientConnectTarget();
+  const clientConnectPort = typeof clientConnectTarget === 'number' ? clientConnectTarget : undefined;
+  const clientConnectUrl = typeof clientConnectTarget === 'string' ? clientConnectTarget : undefined;
+  const createAgent = clientConnectTarget !== undefined ? createClientAgent : inputCreateAgent;
+  const remoteAgent = clientConnectTarget !== undefined ? undefined : inputRemoteAgent;
   const resolvedConfigDirName = normalizeConfigDirName(configDirName);
 
   // 先设置 KV 命名空间，再恢复模型选择，避免读取到上一个 plugin 实例的状态。
@@ -351,7 +354,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
 
   if (name) context.name = name;
   (mentions ?? []).forEach((mention) => chipRegistry.register(mention.chip));
-  context.pluginParams = { createAgent, clientConnectPort, name: context.name, user, onUpload: upload, onDownload: download, renderAttachmentSuffix, attachProcessors, mentions, renderHeaderExtra, history: history ?? new IDBHistory({ dbName: "@plugin-ai/plugin/messages" }) };
+  context.pluginParams = { createAgent, clientConnectPort, clientConnectUrl, name: context.name, user, onUpload: upload, onDownload: download, renderAttachmentSuffix, attachProcessors, mentions, renderHeaderExtra, history: history ?? new IDBHistory({ dbName: "@plugin-ai/plugin/messages" }) };
 
   // ── 调试工具：导入历史记录 ─────────────────────────────────────────────────
 
@@ -428,6 +431,7 @@ export default function pluginAI(params: PluginAIParams): PluginAIAPI & Record<s
   const agentRuntimeController = setupSandbox({
     createAgent,
     clientConnectPort,
+    clientConnectUrl,
     getDesignerSnapshot,
     skillAgent,
     requestAsStream,

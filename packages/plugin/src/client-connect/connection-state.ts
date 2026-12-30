@@ -1,3 +1,5 @@
+import { getClientConnectTarget } from './connection-url';
+
 export type AgentConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'replaced';
 export interface AgentConnectionState {
   enabled: boolean;
@@ -7,14 +9,7 @@ export interface AgentConnectionState {
   activity?: string;
 }
 
-function hasConnectTo(): boolean {
-  if (typeof window === 'undefined') return false;
-  const value = new URLSearchParams(window.location.search).get('connectTo');
-  const port = value && /^\d+$/.test(value) ? Number(value) : 0;
-  return Number.isInteger(port) && port >= 1 && port <= 65535;
-}
-
-let state: AgentConnectionState = { enabled: hasConnectTo(), status: 'connecting' };
+let state: AgentConnectionState = { enabled: getClientConnectTarget() !== undefined, status: 'connecting' };
 const listeners = new Set<() => void>();
 let embeddedCount = 0;
 const displayListeners = new Set<() => void>();
