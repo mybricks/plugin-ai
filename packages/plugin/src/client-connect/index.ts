@@ -19,6 +19,7 @@ export interface ClientConnectOptions {
   agent: ToolAgent;
   ready?: Promise<unknown>;
   getGuide: () => Promise<string | null>;
+  getProjectSection?: () => string | undefined;
   getSnapshot?: () => Promise<unknown>;
   skillAgent?: SkillAgent;
   hooks?: AgentHooks;
@@ -56,6 +57,27 @@ const READ_SUB_AGENT_PROMPT = 'read-sub-agent-prompt';
 const promptUsage =
   '获取子Agent 提示词，请直接使用提示词，防止重复打开连接器，不建议真的启动子 Agent 来使用。';
 
+function supportsTextSystem(version?: string): boolean {
+  if (!version || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) return false;
+  const parts = version.split('.').map(Number);
+  return parts[0] > 0 || parts[1] > 0 || parts[2] >= 22;
+}
+
+function formatSystem(tools: ClientToolDefinition[], skills: Array<{ name: string; description?: string; whenToUse?: string | null; activation?: string; content?: string }>, projectSection?: string): string {
+  const catalog = tools.map(tool => [
+    `### ${tool.name}`,
+    tool.description || '',
+    '参数 JSON Schema：',
+    '```json',
+    JSON.stringify(tool.inputSchema ?? { type: 'object', properties: {} }, null, 2),
+    '```',
+  ].filter(Boolean).join('\n\n')).join('\n\n');
+  const skillCatalog = skills.map(skill =>
+    `- ${skill.name}${skill.description ? `：${skill.description}` : ''}${skill.whenToUse ? `（适用场景：${skill.whenToUse}）` : ''}${skill.activation === 'manual' ? '（仅用户明确要求时使用）' : skill.activation === 'always' ? '（默认启用）' : ''}${skill.activation === 'always' && skill.content ? `\n\n${skill.content}` : ''}`,
+  ).join('\n\n');
+  return [projectSection?.trim(), '## 可用工具', catalog || '当前没有可用工具。', '## 可用 Skill', skillCatalog || '当前没有可用 Skill。'].filter(Boolean).join('\n\n');
+}
+
 function formatSubAgentTools(tools: ScopedTool[]): string {
   if (!tools.length) return '';
   const definitions = tools.map(({ name, description, inputSchema }) => ({
@@ -84,6 +106,7 @@ export function connectClient(options: ClientConnectOptions): () => void {
   const connectionUrl = resolveClientConnectUrl(options.url ?? options.port);
   if (!connectionUrl) throw new Error('clientConnect requires a valid port or allowed WSS URL');
   let socket: WebSocket | undefined;
+  let clientVersion: string | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let tools: ClientToolDefinition[] = [];
@@ -264,6 +287,7 @@ export function connectClient(options: ClientConnectOptions): () => void {
       if (stopped) return;
       await refreshTools();
       const ws = (socket = new WebSocket(connectionUrl));
+      clientVersion = undefined;
       ws.onopen = () => {
         const url = new URL(window.location.href);
         url.searchParams.delete('connectTo');
@@ -294,6 +318,7 @@ export function connectClient(options: ClientConnectOptions): () => void {
               /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(message.version)
                 ? message.version
                 : undefined;
+            clientVersion = version;
             indicator.setClientName(name);
             indicator.setVersion(version);
             updateConnectionState({ clientName: name, version });
@@ -324,10 +349,11 @@ export function connectClient(options: ClientConnectOptions): () => void {
           try {
             let result: unknown;
             if (message.type === 'system') {
-              result = {
-                tools: await refreshTools(),
-                skills: await getSkills(),
-              };
+              const systemTools = await refreshTools();
+              const skills = await getSkills();
+              result = supportsTextSystem(clientVersion)
+                ? formatSystem(systemTools, skills, options.getProjectSection?.())
+                : { tools: systemTools, skills };
             } else if (message.type === 'development-guide') {
               result = await getGuide();
             } else if (message.type === 'save') {

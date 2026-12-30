@@ -354,6 +354,7 @@ export function setupSandbox(params: SetupSandboxParams): AgentRuntimeController
             url: clientConnectUrl,
             agent,
             ready: result.workspaceReady,
+            getProjectSection: () => getPromptSections()?.agent?.projectSection,
             getGuide: () => buildDesignerDevelopmentContext({
               designer: config.designer,
               promptSections: getPromptSections(),
