@@ -80,12 +80,14 @@ test('bash persists cancellation before the command exits and ignores its late o
   let commandSignal;
   let replayedMessages;
   const bash = createBashTool({
-    async execute(_command, { signal, onStdout }) {
-      commandSignal = signal;
-      started.resolve();
-      await finish.promise;
-      onStdout('late output');
-      throw new Error('late command failure');
+    commands: {
+      async execute(_command, { signal, onStdout }) {
+        commandSignal = signal;
+        started.resolve();
+        await finish.promise;
+        onStdout('late output');
+        throw new Error('late command failure');
+      },
     },
   });
   const agent = new Agent({

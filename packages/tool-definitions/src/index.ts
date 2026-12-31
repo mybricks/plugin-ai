@@ -21,7 +21,7 @@ const sandbox = new Proxy({} as AgentSandbox, {
 });
 const commands = new Proxy({} as AgentSandboxCommands, {
   get(_target, key) {
-    if (key === "sandboxDesc") return undefined;
+    if (key === "sandboxDesc" || key === "allowedCommands") return undefined;
     throw new Error(`Metadata extraction unexpectedly accessed commands.${String(key)}`);
   },
 });
@@ -39,7 +39,7 @@ export const toolDefinitions = {
   delete_file: definition(createDeleteTool(sandbox)),
   grep_search: definition(createGrepTool(sandbox)),
   // glob_search: definition(createGlobTool(sandbox)),
-  bash: definition(createBashTool(commands)),
+  bash: definition(createBashTool({ commands })),
   "check-status": definition(createCheckStatusTool({ current: undefined })),
 };
 

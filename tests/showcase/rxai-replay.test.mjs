@@ -48,7 +48,7 @@ test('replay uses the agent bash proxy when the host raw command is unavailable'
   let rawCalls = 0;
   const sandbox = { files, commands: { execute: async () => { rawCalls++; return { stdout: 'Command unavailable in designer sandbox', exitCode: 1 }; }, proxies: [createMvCommandProxy(files)] } };
   const runtime = createAgentSandboxRuntime(sandbox);
-  const tool = createBashTool(runtime.commands);
+  const tool = createBashTool({ commands: runtime.commands });
   context.sandboxMap.set('test', sandbox);
   context.agentMap.set('test', { _base: { tools: [tool] } });
   const log = JSON.stringify({ turns: [{ iterations: [{ toolCalls: [

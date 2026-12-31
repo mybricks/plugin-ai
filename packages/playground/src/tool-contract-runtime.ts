@@ -286,7 +286,7 @@ function createTools(sandbox: AgentSandbox): Record<string, Tool> {
     delete_file: createDeleteTool(sandbox),
     grep_search: createGrepTool(sandbox),
     glob_search: createGlobTool(sandbox),
-    bash: createBashTool(sandbox.commands),
+    bash: createBashTool({ commands: sandbox.commands }),
   };
 }
 

@@ -741,10 +741,7 @@ export class CodeAgent extends Agent {
       [MULTI_EDIT_TOOL_NAME, createMultiEditTool(toolSandbox)],
       [DELETE_TOOL_NAME, createDeleteTool(toolSandbox)],
       [GREP_TOOL_NAME, createGrepTool(toolSandbox)],
-      [BASH_TOOL_NAME, createBashTool(toolSandbox.commands, {
-        ...bash,
-        allowedCommands: bash?.allowedCommands ?? agentSandbox.commands.allowedCommands,
-      })],
+      [BASH_TOOL_NAME, createBashTool({ commands: toolSandbox.commands }, bash)],
       [HISTORY_READ_TOOL_NAME, createHistoryReadTool()],
     ];
     const builtinToolInstances: Tool[] = allBuiltinTools

@@ -55,8 +55,13 @@ ${allowedCommands.map((command) => {
 }
 
 /** The bash tool runs raw scripts through AgentSandbox command proxies and then the host transport. */
-export function createBashTool(commands: AgentSandboxCommands, options: BashToolOptions = {}): Tool {
-  const allowedCommands = options.allowedCommands ?? DEFAULT_BASH_ALLOWED_COMMANDS;
+export function createBashTool(
+  { commands }: { commands: AgentSandboxCommands },
+  options: BashToolOptions = {},
+): Tool {
+  const allowedCommands = options.allowedCommands
+    ?? commands.allowedCommands
+    ?? DEFAULT_BASH_ALLOWED_COMMANDS;
   return {
     name: BASH_TOOL_NAME,
     description: createBashDescription(allowedCommands, commands.sandboxDesc),

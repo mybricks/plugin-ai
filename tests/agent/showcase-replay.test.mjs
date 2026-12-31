@@ -70,7 +70,7 @@ test('replay uses the CodeAgent bash sandbox for sed and propagates command fail
     deleteFiles: async paths => paths.forEach(path => files.delete(path)),
   });
   const commands = createAgentSandboxCommandExecutor(sandbox.commands, sandbox.files);
-  const bash = createBashTool(commands);
+  const bash = createBashTool({ commands });
   __replayTestContext.sandboxMap.set('test', sandbox);
   __replayTestContext.agentMap.set('test', { _base: { tools: [bash] } });
   const step = command => ({ call: { name: 'bash', status: 'success', args: { command } } });
