@@ -2,6 +2,7 @@ import { parse, type PipelineNode, type Word, type WordPart } from "unbash";
 import type { AgentSandboxFiles, AgentSandboxCommands, AgentSandboxCommandResult, AgentSandboxCommandProxy } from "../../../agent/src";
 import type { BashFileNotice } from "../../../agent/src/agent-sandbox/commands";
 import { DEFAULT_BASH_ALLOWED_COMMANDS } from "../../../agent/src/code-agent/tools/bash";
+import { GREP_TOOL_NAME } from "../../../agent/src/code-agent/tools/grep";
 import { createAgentFileAccess } from "../../../agent/src/agent-sandbox/commands/agent-file-access";
 import {
   createCatCommandProxy,
@@ -40,6 +41,7 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
     createLsCommandProxy(files, createAgentFileAccess(files)),
     createEchoCommandProxy(),
   ];
+  const proxiesByName = new Map(proxies.map(proxy => [proxy.command, proxy]));
   const commands: AgentSandboxCommands = {
     allowedCommands: [...DEFAULT_BASH_ALLOWED_COMMANDS, "echo", "cat", "wc"],
     proxies,
@@ -48,7 +50,7 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
       const ast = parse(script);
       const unsupported = (reason: string): AgentSandboxCommandResult => ({ stdout: `designer sandbox: ${reason}`, exitCode: 1 });
       if (ast.errors?.length) return unsupported(`syntax error: ${ast.errors[0].message}`);
-      type Step = { name: string; args: string[]; suppressErrors: boolean };
+      type Step = { proxy: AgentSandboxCommandProxy; args: string[]; suppressErrors: boolean };
       const pipelines: Array<{ steps: Step[]; requiresSuccess: boolean }> = [];
       const preparePipeline = (node: PipelineNode): Step[] | AgentSandboxCommandResult => {
         if (node.type === "Pipeline" && (node.prefixes.length || node.operators.some(op => op !== "|"))) return unsupported("pipeline operator is not supported");
@@ -57,6 +59,11 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
         for (const command of commands) {
           if (command.type !== "Command" || !command.name || command.prefix.length || !literalWord(command.name)) return unsupported("shell expression is not supported");
           const name = command.name.value;
+          if (name === "grep") {
+            return unsupported(`grep is unavailable in Bash. Use the ${GREP_TOOL_NAME} tool to search files.`);
+          }
+          const proxy = proxiesByName.get(name);
+          if (!proxy) return { stdout: `${name}: command not supported in designer sandbox`, exitCode: 127 };
           const args: string[] = [];
           let suppressErrors = false;
           for (const item of command.suffix) {
@@ -64,9 +71,9 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
             else if (item.type === "Redirect" && item.operator === ">" && item.descriptor?.type === "FileDescriptor" && item.descriptor.value === 2 && item.target?.type === "Word" && literalWord(item.target) && item.target.value === "/dev/null") suppressErrors = true;
             else return unsupported("expansion or redirection is not supported");
           }
-          steps.push({ name, args, suppressErrors });
+          steps.push({ proxy, args, suppressErrors });
         }
-        if (steps.length > 1 && steps.slice(1).some(step => step.name !== "head" || step.args.some(arg => !/^-(?:\d+|n\d*|c\d*)$/.test(arg) && !/^\d+$/.test(arg)))) return unsupported("pipelines currently support head as the receiving command");
+        if (steps.length > 1 && steps.slice(1).some(step => step.proxy.command !== "head" || step.args.some(arg => !/^-(?:\d+|n\d*|c\d*)$/.test(arg) && !/^\d+$/.test(arg)))) return unsupported("pipelines currently support head as the receiving command");
         return steps;
       };
       for (const statement of ast.commands) {
@@ -90,8 +97,9 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
         if (requiresSuccess && exitCode !== 0) continue;
         let input: string | undefined;
         let stepNotices: BashFileNotice[] = [];
-        for (const { name, args, suppressErrors } of steps) {
+        for (const { proxy, args, suppressErrors } of steps) {
           if (options?.signal?.aborted) return { stdout, stderr, exitCode: 130 };
+          const name = proxy.command;
           let result: AgentSandboxCommandResult;
           if (name === "head" && input !== undefined) {
             const arg = args[0];
@@ -102,10 +110,7 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
             const lines = new Set(stdout.split("\n"));
             result = { stdout, exitCode: 0, notices: stepNotices.filter(notice => lines.has(notice.path)) };
           } else {
-            const proxy = proxies.find(item => item.command === name);
-            result = proxy
-              ? await proxy.execute({ name, args }, async () => unsupported("command is not supported"), options)
-              : { stdout: `${name}: command not supported in designer sandbox`, exitCode: 127 };
+            result = await proxy.execute({ name, args }, async () => unsupported("command is not supported"), options);
           }
           if (pipelines.length === 1 && steps.length === 1 && !suppressErrors) return result;
           exitCode = result.exitCode;
