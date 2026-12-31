@@ -11,6 +11,31 @@ const server = await createServer({
 try {
   const lab = await server.ssrLoadModule("/src/tool-contract-runtime.ts");
   let completed = 0;
+  const catBash = lab.createToolContractRuntime("agent", [
+    { path: "a.txt", content: "alpha\n\n\n" },
+    { path: "b.txt", content: "\nbeta" },
+    { path: "-n", content: "literal flag file" },
+  ]).tools.bash;
+  assert.equal((await catBash.execute({ command: "cat -n a.txt" })).output, "     1\talpha\n     2\t\n     3\t\n");
+  assert.equal((await catBash.execute({ command: "cat -nbs a.txt b.txt" })).output, "     1\talpha\n\n     2\tbeta");
+  assert.equal((await catBash.execute({ command: "cat --number -- -n" })).output, "     1\tliteral flag file");
+  const invalidCatOption = await catBash.execute({ command: "cat -z a.txt" });
+  assert.equal(invalidCatOption.metadata.exitCode, 1);
+  assert.match(invalidCatOption.output, /unsupported option/);
+
+  const wcBash = lab.createToolContractRuntime("agent", [
+    { path: "unicode.txt", content: "你好 😀\n底" },
+    { path: "ascii.txt", content: "alpha\n\nbeta\n" },
+  ]).tools.bash;
+  assert.equal((await wcBash.execute({ command: "wc -lwmc unicode.txt ascii.txt" })).output,
+    "1 3 6 15 unicode.txt\n3 2 12 12 ascii.txt\n4 5 18 27 total\n");
+  assert.equal((await wcBash.execute({ command: "wc unicode.txt" })).output, "1 3 15 unicode.txt\n");
+  assert.equal((await wcBash.execute({ command: "wc --chars -- unicode.txt" })).output, "6 unicode.txt\n");
+  const partialWc = await wcBash.execute({ command: "wc -l missing.txt unicode.txt" });
+  assert.equal(partialWc.metadata.exitCode, 1);
+  assert.ok(partialWc.output.startsWith("1 unicode.txt\n1 total\n"));
+  assert.match(partialWc.output, /wc: 'missing.txt': No such file or directory/);
+
   const skillListingNotice = "Skills are not listed here. Discover them in the prompt or through the available tools. To read skill files, use only use_skill to load the skill and read_file to read a specific file.";
 
   for (const configDir of [".agent", ".custom"]) {

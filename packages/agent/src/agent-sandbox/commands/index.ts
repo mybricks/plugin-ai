@@ -3,6 +3,7 @@ import { createFileSystemFindCommandProxy, createNativeFindCommandProxy } from "
 import { createFileSystemGrepCommandProxy, createNativeGrepCommandProxy } from "./grep";
 import { createFileSystemGlobCommandProxy, createNativeGlobCommandProxy } from "./glob";
 import { createCpCommandProxy } from "./cp";
+import { createCatCommandProxy } from "./cat";
 import { createEchoCommandProxy } from "./echo";
 import { createHeadCommandProxy } from "./head";
 import { createLsCommandProxy } from "./ls";
@@ -11,6 +12,7 @@ import { createRenameCommandProxy } from "./rename";
 import { createRmCommandProxy } from "./rm";
 import { createSedCommandProxy } from "./sed";
 import { createTouchCommandProxy } from "./touch";
+import { createWcCommandProxy } from "./wc";
 import { getProxyCommand, type CommandRequest } from "./helpers/request";
 export { getProxyCommand, isStructuredCommandRequest, parseSimpleCommand } from "./helpers/request";
 export type { CommandRequest as AgentSandboxCommandRequest, StructuredCommandRequest } from "./helpers/request";
@@ -218,6 +220,8 @@ export {
   createNativeGlobCommandProxy,
   createMvCommandProxy,
   createCpCommandProxy,
+  createCatCommandProxy,
+  createWcCommandProxy,
   createEchoCommandProxy,
   createRmCommandProxy,
   createRenameCommandProxy,
