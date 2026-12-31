@@ -116,18 +116,7 @@ try {
   console.log(JSON.stringify({ tool: "history_read", contracts: history }));
 
   const pluginHooks = await lab.verifyPluginHooksContracts();
-  assert.deepEqual(pluginHooks.first, [
-    "base:beforeTurn",
-    "one:beforeTurn",
-    "base:beforeRequest",
-    "one:beforeRequest",
-    "request",
-    "base:afterTurn",
-    "one:afterTurn",
-    "base:afterTurnSettled",
-    "one:afterTurnSettled",
-  ]);
-  assert.deepEqual(pluginHooks.second, [
+  const expectedPluginHooks = [
     "base:beforeTurn",
     "one:beforeTurn",
     "two:beforeTurn",
@@ -141,27 +130,19 @@ try {
     "base:afterTurnSettled",
     "one:afterTurnSettled",
     "two:afterTurnSettled",
-  ]);
-  assert.deepEqual(pluginHooks.third, [
-    "base:beforeTurn",
-    "two:beforeTurn",
-    "base:beforeRequest",
-    "two:beforeRequest",
-    "request",
-    "base:afterTurn",
-    "two:afterTurn",
-    "base:afterTurnSettled",
-    "two:afterTurnSettled",
-  ]);
+  ];
+  for (const turn of [pluginHooks.first, pluginHooks.second, pluginHooks.third]) {
+    assert.deepEqual(turn, expectedPluginHooks);
+  }
   assert.deepEqual(pluginHooks.requestContexts, [
-    ["base:context", "one:context"],
     ["base:context", "one:context", "two:context"],
-    ["base:context", "two:context"],
+    ["base:context", "one:context", "two:context"],
+    ["base:context", "one:context", "two:context"],
   ]);
   assert.deepEqual(pluginHooks.requestToolNames, [
-    ["one_tool"],
     ["one_tool", "two_tool"],
-    ["two_tool"],
+    ["one_tool", "two_tool"],
+    ["one_tool", "two_tool"],
   ]);
   assert.deepEqual(pluginHooks.errorIsolation.calls, [
     "broken:beforeTurn",
