@@ -1,6 +1,8 @@
 import { parse, type Word, type WordPart } from "unbash";
 import type { AgentSandboxFiles, AgentSandboxCommands, AgentSandboxCommandResult, AgentSandboxCommandProxy } from "../../../agent/src";
+import type { BashFileNotice } from "../../../agent/src/agent-sandbox/commands";
 import { DEFAULT_BASH_ALLOWED_COMMANDS } from "../../../agent/src/code-agent/tools/bash";
+import { createAgentFileAccess } from "../../../agent/src/agent-sandbox/commands/agent-file-access";
 import { createMvCommandProxy, createCpCommandProxy, createRmCommandProxy, createRenameCommandProxy, createTouchCommandProxy, createSedCommandProxy, createHeadCommandProxy, createLsCommandProxy, createEchoCommandProxy } from "../../../agent/src/agent-sandbox/commands";
 
 function literalWord(word: Word): boolean {
@@ -21,7 +23,7 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
     createTouchCommandProxy(files),
     createSedCommandProxy(files),
     createHeadCommandProxy(files),
-    createLsCommandProxy(files),
+    createLsCommandProxy(files, createAgentFileAccess(files)),
     createEchoCommandProxy(),
   ];
   const commands: AgentSandboxCommands = {
@@ -57,8 +59,10 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
       let stdout = "";
       let stderr = "";
       let exitCode = 0;
+      const notices: BashFileNotice[] = [];
       for (const steps of statements) {
         let input: string | undefined;
+        let stepNotices: BashFileNotice[] = [];
         for (const step of steps) {
           if (options?.signal?.aborted) return { stdout, stderr, exitCode: 130 };
           let result: AgentSandboxCommandResult;
@@ -68,7 +72,8 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
             if (!Number.isInteger(count) || count < 0 || step.args.length > (arg === "-n" || arg === "-c" ? 2 : 1)) return unsupported("invalid head pipeline arguments");
             const bytes = arg?.startsWith("-c");
             const stdout = bytes ? new TextDecoder().decode(new TextEncoder().encode(input).slice(0, count)) : input.split(/(?<=\n)/).slice(0, count).join("");
-            result = { stdout, exitCode: 0 };
+            const lines = new Set(stdout.split("\n"));
+            result = { stdout, exitCode: 0, notices: stepNotices.filter(notice => lines.has(notice.path)) };
           } else {
             const proxy = proxies.find(item => item.command === step.name);
             result = proxy ? await proxy.execute({ name: step.name, args: step.args }, async () => unsupported("command is not supported"), options) : { stdout: `${step.name}: command not supported in designer sandbox`, exitCode: 127 };
@@ -78,19 +83,24 @@ export function createFileCommands(files: AgentSandboxFiles): AgentSandboxComman
           if (result.exitCode !== 0) {
             if (!step.suppressErrors) {
               stderr += `${result.stderr ?? result.stdout}\n`;
+              notices.push(...(result.notices ?? []));
             }
             input = "";
+            stepNotices = [];
           } else {
             input = result.stdout;
+            stepNotices = result.notices ?? [];
             if (steps.length > 1 && step.name !== "echo" && step.name !== "head" && input && !input.endsWith("\n")) input += "\n";
             if (result.stderr && !step.suppressErrors) stderr += result.stderr;
           }
         }
         stdout += input ?? "";
+        notices.push(...stepNotices);
       }
       return {
         stdout,
         ...(stderr ? { stderr: stderr.replace(/\n$/, "") } : {}),
+        ...(notices.length ? { notices } : {}),
         exitCode,
       };
     },

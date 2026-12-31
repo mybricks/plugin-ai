@@ -314,6 +314,47 @@ export function createToolContractRuntime(kind: ToolContractSandboxKind, initial
   return { fs, tools: createTools(sandbox) };
 }
 
+/** Exercise the real CodeAgent overlay and designer command binding together. */
+export function createDesignerSkillContractRuntime(
+  configDirName = ".agent",
+  dynamicSkills?: import("@agent/code-agent/skills").DynamicSkills,
+  hostCommands?: AgentSandbox["commands"],
+) {
+  const fs = new MemFS([
+    { path: `${configDirName}/agent.md`, content: "private rules" },
+    { path: `${configDirName}/plans/example.md`, content: "plan" },
+    ...(!dynamicSkills ? [{ path: `${configDirName}/skills/example/SKILL.md`, content: "underlying file" }] : []),
+    { path: "src/a.ts", content: "source" },
+  ]);
+  const hostSandbox = createDesignerCommandSandbox(fs);
+  const listingFiles = createNativeFiles(new MemFS([
+    ...fs.snapshot(),
+    { path: `${configDirName}/notes/virtual.md`, content: "host-provided virtual file" },
+  ]));
+  let listCalls = 0;
+  const agent = new CodeAgent({
+    sandbox: {
+      files: {
+        ...hostSandbox.files,
+        list(...args) {
+          listCalls++;
+          return listingFiles.list(...args);
+        },
+      },
+      commands: hostCommands ?? hostSandbox.commands,
+    },
+    configDirName,
+    builtinTools: ["bash", "grep_search"],
+    skills: dynamicSkills ? undefined : [{ name: "example", files: [{ path: "SKILL.md", content: "skill content" }, { path: "reference.md", content: "virtual reference only" }] }],
+    dynamicSkills,
+    async request(params) { params.emits.complete(""); },
+  });
+  const sandbox = (agent as any)._sandbox as AgentSandbox;
+  const bash = agent.getTools().find(tool => tool.name === "bash")!;
+  const grep = agent.getTools().find(tool => tool.name === "grep_search")!;
+  return { fs, sandbox, bash: (command: string) => bash.execute({ command }), grep, getListCalls: () => listCalls };
+}
+
 /** Regression probe for remote hosts: discovery and content loading stay batched. */
 export async function verifyRecursiveFileBatching(): Promise<{ listCalls: number; readFilesCalls: number; readCalls: number }> {
   const fs = new MemFS(TOOL_CONTRACT_INITIAL_FILES);

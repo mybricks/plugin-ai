@@ -1,4 +1,5 @@
 import type { AgentSandboxFileEntry, AgentSandboxFiles } from "../../files";
+import type { AgentSandboxCommandResult, BashFileAccess } from "../index";
 import { checkCommandAbort, createCommandCheckpoint, waitForCommandRead } from "./cancellation";
 
 export const BASH_TOOL_NAME = "bash";
@@ -628,7 +629,7 @@ function applyLsIgnore(lines: string[], patterns: string[]): string[] {
  * - -t、-S 没有修改时间或文件大小，不报错，在结果末尾说明
  * - 路径不存在时仍返回错误，并递归列出最近一层已存在目录下的文件
  */
-export async function execLs(args: string[], fileSystem: FileSystem): Promise<FileSystemCommandResult> {
+export async function execLs(args: string[], fileSystem: FileSystem, listing?: BashFileAccess, signal?: AbortSignal): Promise<AgentSandboxCommandResult> {
   let directoryOnly = false;
   let reverse = false;
   const ignorePatterns: string[] = [];
@@ -700,8 +701,15 @@ export async function execLs(args: string[], fileSystem: FileSystem): Promise<Fi
     const visible = applyLsIgnore(lines, ignorePatterns);
     return (reverse ? [...visible].reverse() : visible).join("\n");
   };
-  const allPaths = (await fileSystem.findEntries())
-    .map((file) => normalizePath(file.path))
+  const { entries, notices } = listing
+    ? await listing.list(signal)
+    : { entries: await fileSystem.findEntries(), notices: [] };
+  const collapsedDirectories = entries.filter(entry => "collapsed" in entry && entry.collapsed).map(entry => normalizeLsPath(entry.path));
+  const directories = new Set(entries.filter(entry => entry.type === "directory").map(entry => normalizeLsPath(entry.path)));
+  const allPaths = [
+    ...entries.filter(entry => entry.type !== "directory").map(entry => normalizePath(entry.path)),
+    ...collapsedDirectories.map(path => `${path}/`),
+  ]
     .sort(comparePath);
   const requested = targets.length > 0 ? targets : [""];
   const blocks: string[] = [];
@@ -710,8 +718,13 @@ export async function execLs(args: string[], fileSystem: FileSystem): Promise<Fi
   for (const target of requested) {
     const pause = fileSystem.checkpoint();
     if (pause) await pause;
+    const collapsed = collapsedDirectories.find(path => target === path || target.startsWith(`${path}/`));
+    if (collapsed) {
+      blocks.push(finishLines([`${collapsed}/`]));
+      continue;
+    }
     if (isGlobPattern(target)) {
-      const matched = allPaths.filter((filePath) => matchGlob(target, filePath));
+      const matched = allPaths.filter((filePath) => matchGlob(target, filePath.replace(/\/$/, "")));
       if (matched.length === 0) {
         errors.push(`ls: no files match '${target}'`);
         continue;
@@ -722,7 +735,7 @@ export async function execLs(args: string[], fileSystem: FileSystem): Promise<Fi
     }
 
     const isFile = target !== "" && allPaths.includes(target);
-    const isDir = target === "" || allPaths.some((filePath) => filePath.startsWith(`${target}/`));
+    const isDir = target === "" || directories.has(target) || allPaths.some((filePath) => filePath.startsWith(`${target}/`));
     if (!isFile && !isDir) {
       const parent = nearestExistingDirectory(target, allPaths);
       const listing = finishLines(listDirectoryFiles(parent, allPaths));
@@ -746,11 +759,14 @@ export async function execLs(args: string[], fileSystem: FileSystem): Promise<Fi
   }
 
   const notes = unsupported.map((flag) => `${flag} is not supported in the sandbox environment`);
-  if (errors.length > 0 && blocks.length === 0) {
-    return { stdout: [...errors, ...notes].join("\n"), exitCode: 1 };
-  }
   const stdout = [...errors, ...blocks, ...notes].filter((block) => block !== "").join("\n");
-  return { stdout, exitCode: errors.length > 0 ? 1 : 0 };
+  const listedPaths = new Set(stdout.split("\n"));
+  const visibleNotices = notices.filter(notice => listedPaths.has(notice.path));
+  return {
+    stdout,
+    exitCode: errors.length > 0 ? 1 : 0,
+    ...(visibleNotices.length ? { notices: visibleNotices } : {}),
+  };
 }
 
 function parseSedExpression(expr: string): RegExpMatchArray | null {

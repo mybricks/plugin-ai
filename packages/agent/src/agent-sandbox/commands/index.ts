@@ -1,4 +1,4 @@
-import type { AgentSandboxFiles } from "../files";
+import type { AgentSandboxFileEntry, AgentSandboxFiles } from "../files";
 import { createFileSystemFindCommandProxy, createNativeFindCommandProxy } from "./find";
 import { createFileSystemGrepCommandProxy, createNativeGrepCommandProxy } from "./grep";
 import { createFileSystemGlobCommandProxy, createNativeGlobCommandProxy } from "./glob";
@@ -15,7 +15,21 @@ import { getProxyCommand, type CommandRequest } from "./helpers/request";
 export { getProxyCommand, isStructuredCommandRequest, parseSimpleCommand } from "./helpers/request";
 export type { CommandRequest as AgentSandboxCommandRequest, StructuredCommandRequest } from "./helpers/request";
 
+export interface BashFileNotice {
+  path: string;
+  message: string;
+}
+
+export interface BashFileAccess {
+  /** Recursive listing for Bash commands, with optional notices tied to specific paths. */
+  list(signal?: AbortSignal): Promise<{
+    entries: Array<AgentSandboxFileEntry & { collapsed?: boolean }>;
+    notices: BashFileNotice[];
+  }>;
+}
+
 export interface AgentSandboxCommandExecutionOptions {
+  fileAccess?: BashFileAccess;
   cwd?: string;
   env?: Record<string, string>;
   inheritEnv?: boolean;
@@ -29,6 +43,7 @@ export interface AgentSandboxCommandResult<TStructured = unknown> {
   stdout: string;
   stderr?: string;
   exitCode: number;
+  notices?: BashFileNotice[];
   structured?: TStructured;
   metadata?: Record<string, unknown>;
 }

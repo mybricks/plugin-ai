@@ -11,6 +11,66 @@ const server = await createServer({
 try {
   const lab = await server.ssrLoadModule("/src/tool-contract-runtime.ts");
   let completed = 0;
+  const skillListingNotice = "Skills are not listed here. Discover them in the prompt or through the available tools. To read skill files, use only use_skill to load the skill and read_file to read a specific file.";
+
+  for (const configDir of [".agent", ".custom"]) {
+    const { fs, sandbox, bash, grep } = lab.createDesignerSkillContractRuntime(configDir);
+    const skill = `${configDir}/skills/example/SKILL.md`;
+    const list = await bash("ls -R .");
+    assert.equal(list.metadata.exitCode, 0);
+    assert.ok(list.output.includes(`${configDir}/plans/example.md`));
+    assert.ok(list.output.includes(`${configDir}/notes/virtual.md`));
+    assert.ok(list.output.includes(`${configDir}/skills/`));
+    assert.ok(list.output.includes(skillListingNotice));
+    assert.ok(!list.output.includes(`${configDir}/agent.md`));
+    assert.ok(!list.output.includes(skill));
+    const directory = await bash(`ls ${configDir}`);
+    assert.ok(directory.output.includes(`${configDir}/plans/example.md`));
+    assert.ok(!directory.output.includes(`${configDir}/agent.md`));
+    assert.ok(directory.output.includes(skillListingNotice));
+    const piped = await bash("ls -R . | head -20");
+    assert.ok(piped.output.includes(skillListingNotice));
+    const collapsedOnly = await bash(`ls ${configDir}/skills | head -1`);
+    assert.equal(collapsedOnly.output, `${configDir}/skills/\n${skillListingNotice}`);
+    const limited = await bash("ls -R . | head -1");
+    assert.ok(!limited.output.includes("use_skill"));
+    const search = await grep.execute({ pattern: "virtual reference only" });
+    assert.equal(search.metadata.totalCount, 0);
+    const sourceList = await bash("ls src");
+    assert.ok(!sourceList.output.includes("use_skill"));
+    const nested = await bash(`ls ${configDir}/skills/example`);
+    assert.equal(nested.metadata.exitCode, 0);
+    assert.ok(nested.output.includes(skillListingNotice));
+    assert.ok(!nested.output.includes("example/SKILL.md"));
+    assert.equal((await sandbox.files.read(skill)).content, "skill content");
+    const head = await bash(`head ${skill}`);
+    assert.equal(head.output, "underlying file");
+    await assert.rejects(() => sandbox.files.write({ path: skill, content: "changed" }), /read-only/);
+    await assert.rejects(() => sandbox.files.remove(skill), /cannot be deleted/);
+    assert.equal(fs.snapshot().find(file => file.path === skill).content, "underlying file");
+    await sandbox.files.write({ path: `${configDir}/plans/example.md`, content: "updated" });
+    assert.equal((await sandbox.files.read(`${configDir}/plans/example.md`)).content, "updated");
+  }
+
+  let dynamicLoads = 0;
+  const dynamicSandbox = lab.createDesignerSkillContractRuntime(".agent", async () => {
+    dynamicLoads++;
+    return [];
+  });
+  const dynamicList = await dynamicSandbox.bash("ls -R .");
+  assert.ok(dynamicList.output.includes(".agent/skills/"));
+  assert.ok(dynamicList.output.includes(skillListingNotice));
+  assert.equal(dynamicLoads, 0, "ls must not load dynamic skills");
+
+  const hostShell = lab.createDesignerSkillContractRuntime(".agent", undefined, {
+    async execute(command) {
+      assert.equal(command, "ls -R .");
+      return { stdout: ".agent/agent.md\n.agent/skills/example/SKILL.md", exitCode: 0 };
+    },
+  });
+  const hostListing = await hostShell.bash("ls -R .");
+  assert.equal(hostListing.output, ".agent/agent.md\n.agent/skills/example/SKILL.md");
+  assert.equal(hostShell.getListCalls(), 0);
 
   const recordsBySandbox = new Map();
   for (const sandbox of ["v1", "agent", "agent-native", "agent-host", "agent-restricted"]) {

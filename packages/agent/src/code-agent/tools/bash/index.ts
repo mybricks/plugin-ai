@@ -1,4 +1,5 @@
-import type { AgentSandboxCommands } from "../../../agent-sandbox";
+import type { AgentSandboxCommandResult, AgentSandboxCommands } from "../../../agent-sandbox";
+import type { BashFileAccess } from "../../../agent-sandbox/commands";
 import type { Tool, ToolExecutionContext, ToolResult } from "../../../types";
 import { ToolValidationError } from "../../../types";
 import { MULTI_EDIT_TOOL_NAME } from "../multi-edit";
@@ -13,8 +14,13 @@ export const BASH_TOOL_NAME = "bash";
 export { DEFAULT_BASH_ALLOWED_COMMANDS };
 export type { BashToolOptions };
 
-function formatCommandOutput(result: { stdout: string; stderr?: string; exitCode: number }): string {
-  const output = [result.stdout, result.stderr].filter(Boolean).join(result.stdout && result.stderr ? "\n" : "") || "(done)";
+function formatCommandOutput(result: AgentSandboxCommandResult): string {
+  const notices = [...new Set(result.notices?.map(notice => notice.message))];
+  let output = [result.stdout, result.stderr].filter(Boolean).join(result.stdout && result.stderr ? "\n" : "");
+  if (notices.length) {
+    output += `${output && !output.endsWith("\n") ? "\n" : ""}${notices.join("\n")}`;
+  }
+  output ||= "(done)";
   return result.exitCode === 0 ? output : `${output}\nExit code: ${result.exitCode}`;
 }
 
@@ -56,7 +62,10 @@ ${allowedCommands.map((command) => {
 
 /** The bash tool runs raw scripts through AgentSandbox command proxies and then the host transport. */
 export function createBashTool(
-  { commands }: { commands: AgentSandboxCommands },
+  { commands, fileAccess }: {
+    commands: AgentSandboxCommands;
+    fileAccess?: BashFileAccess;
+  },
   options: BashToolOptions = {},
 ): Tool {
   const allowedCommands = options.allowedCommands
@@ -106,6 +115,7 @@ export function createBashTool(
       };
       const signal = context?.signal;
       const runCommand = () => commands.execute(params.command, {
+        ...(fileAccess && { fileAccess }),
         timeoutMs: params.timeout_ms,
         signal,
         onStdout: (chunk) => emitOutput("stdout", chunk),

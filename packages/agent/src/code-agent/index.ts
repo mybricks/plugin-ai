@@ -41,6 +41,7 @@ import { splitFrontmatter } from "../utils/frontmatter";
 import { getCodeAgentSystemPrompt, type CodeAgentPromptOptions } from "./prompt";
 import { createAgentsMdContextMessage } from "./agents-md";
 import { getAgentInternalFileExclude, getPlanDir, getSkillsDir, normalizeConfigDirName } from "./config-dir";
+import { createAgentFileAccess } from "../agent-sandbox/commands/agent-file-access";
 export type { CodeAgentPromptOptions };
 export type { BashToolOptions } from "./tools/bash";
 import {
@@ -741,7 +742,12 @@ export class CodeAgent extends Agent {
       [MULTI_EDIT_TOOL_NAME, createMultiEditTool(toolSandbox)],
       [DELETE_TOOL_NAME, createDeleteTool(toolSandbox)],
       [GREP_TOOL_NAME, createGrepTool(toolSandbox)],
-      [BASH_TOOL_NAME, createBashTool({ commands: toolSandbox.commands }, bash)],
+      [BASH_TOOL_NAME, createBashTool({
+        commands: toolSandbox.commands,
+        fileAccess: createAgentFileAccess(toolSandbox.files, configDirName, () =>
+          this.getTools().some(tool => tool.name === USE_SKILL_TOOL_NAME),
+        ),
+      }, bash)],
       [HISTORY_READ_TOOL_NAME, createHistoryReadTool()],
     ];
     const builtinToolInstances: Tool[] = allBuiltinTools
