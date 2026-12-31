@@ -1,4 +1,5 @@
 import { CodeAgent, createAgentSandboxFromV1 } from "@agent/index";
+import { createFileCommands } from "@plugin/sandbox/file-commands";
 import {
   createAgentSandboxOverlay,
   createAgentSandboxRuntime,
@@ -99,7 +100,13 @@ export const TOOL_CONTRACTS: ToolContract[] = [
   { id: "bash-ls-recursive", label: "bash ls -R", tool: "bash", args: { command: "ls -R src" }, assert: (_files, result) => result.output === "src/a.ts\nsrc/b.ts\nsrc/remove.ts" },
   { id: "bash-ls-file", label: "bash ls file", tool: "bash", args: { command: "ls src/a.ts" }, assert: (_files, result) => result.output === "src/a.ts" },
   { id: "bash-ls-missing", label: "bash ls missing path", tool: "bash", args: { command: "ls src/missing" }, assert: (_files, result) => result.metadata.exitCode === 1 && result.output === "ls: cannot access 'src/missing': No such file or directory\nsrc/:\nsrc/a.ts\nsrc/b.ts\nsrc/remove.ts\nExit code: 1" },
-  { id: "bash-unsupported-grep", label: "bash rejects grep", tool: "bash", args: { command: "grep export src/a.ts" }, assert: (_files, result) => result.metadata.exitCode === 1 && result.output.includes("command not supported") },
+  { id: "bash-unsupported-grep", label: "bash rejects grep", tool: "bash", args: { command: "grep export src/a.ts" }, sandboxKinds: ["v1"], assert: (_files, result) => result.metadata.exitCode === 1 && result.output.includes("command not supported") },
+  { id: "bash-designer-echo", label: "designer echo", tool: "bash", args: { command: "echo hello" }, sandboxKinds: ["agent"], assert: (_files, result) => result.metadata.exitCode === 0 && result.output === "hello\n" },
+  { id: "bash-designer-pipeline", label: "designer ls pipeline", tool: "bash", args: { command: "ls -R src 2>/dev/null | head -2" }, sandboxKinds: ["agent"], assert: (_files, result) => result.metadata.exitCode === 0 && result.output === "src/a.ts\nsrc/b.ts\n" },
+  { id: "bash-designer-pipeline-missing", label: "designer pipeline suppresses missing path", tool: "bash", args: { command: "ls -R missing 2>/dev/null | head -60" }, sandboxKinds: ["agent"], assert: (_files, result) => result.metadata.exitCode === 0 && result.output === "(done)" },
+  { id: "bash-designer-sequence", label: "designer sequence and escaped path", tool: "bash", args: { command: "head -c 6 src/a\\.ts; echo; echo ---; head -c 6 src/b.ts" }, sandboxKinds: ["agent"], assert: (_files, result) => result.metadata.exitCode === 0 && /^export\n\/\/ \[file truncated, total size: \d+ chars\]\n---\nexport\n\/\/ \[file truncated, total size: \d+ chars\]$/.test(result.output) },
+  { id: "bash-designer-unsupported", label: "designer rejects unsupported shell syntax", tool: "bash", args: { command: "echo hello > output.txt" }, sandboxKinds: ["agent"], assert: (files, result) => result.metadata.exitCode === 1 && result.output.includes("redirection is not supported") && !files.some(file => file.path === "output.txt") },
+  { id: "bash-designer-preflight", label: "designer validates before mutation", tool: "bash", args: { command: "touch src/new.ts; echo $HOME" }, sandboxKinds: ["agent"], assert: (files, result) => result.metadata.exitCode === 1 && result.output.includes("expansion") && !files.some(file => file.path === "src/new.ts") },
   { id: "bash-invalid-mv", label: "bash mv missing destination", tool: "bash", args: { command: "mv src/a.ts" }, assert: (_files, result) => result.metadata.exitCode === 1 && result.output.includes("missing operand") },
   { id: "bash-host-fallback", label: "bash host fallback", tool: "bash", args: { command: "host-echo hello" }, sandboxKinds: ["agent-host"], assert: (_files, result) => result.output === "hello" && result.metadata.commandMetadata?.transport === "host" },
   { id: "bash-host-rejection", label: "bash host rejection", tool: "bash", args: { command: "host-denied" }, sandboxKinds: ["agent-host"], assert: (_files, result) => result.metadata.exitCode === 1 && result.output.includes("command not allowed") && result.metadata.commandMetadata?.transport === "host" },
@@ -184,6 +191,11 @@ function createNativeSandbox(fs: MemFS): AgentSandbox {
       ],
     },
   };
+}
+
+function createDesignerCommandSandbox(fs: MemFS): AgentSandbox {
+  const files = createNativeFiles(fs);
+  return { files, commands: createFileCommands(files) };
 }
 
 /**
@@ -297,7 +309,7 @@ export function createToolContractRuntime(kind: ToolContractSandboxKind, initial
     : kind === "agent-restricted" ? createAgentSandboxFromV1(fs, { allowedCommands: ["touch"] })
     : kind === "agent-host" ? createHostSandbox(fs)
     : kind === "agent-native" ? createDefaultNativeProxySandbox(fs)
-    : createNativeSandbox(fs);
+    : createDesignerCommandSandbox(fs);
   const { sandbox } = createAgentSandboxOverlay(createAgentSandboxRuntime(baseSandbox), () => []);
   return { fs, tools: createTools(sandbox) };
 }

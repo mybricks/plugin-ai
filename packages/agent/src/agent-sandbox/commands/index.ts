@@ -3,6 +3,7 @@ import { createFileSystemFindCommandProxy, createNativeFindCommandProxy } from "
 import { createFileSystemGrepCommandProxy, createNativeGrepCommandProxy } from "./grep";
 import { createFileSystemGlobCommandProxy, createNativeGlobCommandProxy } from "./glob";
 import { createCpCommandProxy } from "./cp";
+import { createEchoCommandProxy } from "./echo";
 import { createHeadCommandProxy } from "./head";
 import { createLsCommandProxy } from "./ls";
 import { createMvCommandProxy } from "./mv";
@@ -202,6 +203,7 @@ export {
   createNativeGlobCommandProxy,
   createMvCommandProxy,
   createCpCommandProxy,
+  createEchoCommandProxy,
   createRmCommandProxy,
   createRenameCommandProxy,
   createTouchCommandProxy,
