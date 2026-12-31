@@ -54,54 +54,22 @@ description: 按目录统计 Markdown 文件的行数和字符数，并生成报
 
 TypeScript 脚本平铺在 `src/scripts/` 下，每个 `.ts` 文件默认导出一个函数，以文件名（不含扩展名）作为 Agent 调用标识。
 
-文本统计案例在注册脚本时绑定项目文件 SDK。脚本通过 `sdk.files` 列出目录并读取正文，`count` 的调用参数是目录路径和可选的递归开关。
-
 ```ts
-interface ProjectFileSDK {
-  files: {
-    list(path: string, options: { recursive: boolean }): Promise<Array<{ path: string; type: 'file' | 'directory' }>>
-    read(path: string): Promise<{ content: string } | null>
+export default function count(params: { file: string; source: string }) {
+  const { file, source } = params
+  if (typeof file !== 'string' || typeof source !== 'string') {
+    throw new Error('file 和 source 必须是字符串')
   }
-}
 
-function createTextStatisticsScripts(sdk: ProjectFileSDK) {
   return {
-    async count(path: string, recursive = true) {
-      if (typeof path !== 'string' || !path.trim()) {
-        throw new Error('请指定要统计的目录')
-      }
-
-      const entries = await sdk.files.list(path, { recursive })
-      const results: Array<{ file: string; lines: number; characters: number }> = []
-      for (const entry of entries) {
-        if (entry.type !== 'file' || !/\.md$/i.test(entry.path)) continue
-        const file = await sdk.files.read(entry.path)
-        if (!file) throw new Error(`无法读取 ${entry.path}`)
-
-        const { content } = file
-        results.push({
-          file: entry.path,
-          lines: content === '' ? 0 : content.split(/\r\n|\r|\n/).length,
-          characters: Array.from(content).length,
-        })
-      }
-      return results
-    },
+    file,
+    lines: source === '' ? 0 : source.split(/\r\n|\r|\n/).length,
+    characters: Array.from(source).length,
   }
 }
 ```
 
-宿主注册该案例时可用 `scripts: createTextStatisticsScripts({ files: agentSandbox.files })` 绑定项目文件接口。在 Skill 的参考文档中说明如何调用 `call_skill_func`。把项目相对目录放在 `args.path`，并按函数签名顺序填写其他参数。
-
-```json
-{
-  "skill": "text-statistics",
-  "func": "count",
-  "args": { "path": "requirements/" }
-}
-```
-
-这个调用递归统计 `requirements/` 下的 Markdown 文件，返回每个文件的路径、行数和字符数。只统计该目录下的直接文件时，在 `args.path` 后加上 `"recursive": false`。
+在 Skill 的参考文档中说明如何通过 `call_skill_func` 调用脚本，例如 `{"skill":"text-statistics","func":"count","args":{"file":"目标目录/文件.md","source":"文件原文"}}`。
 
 ## UI
 
@@ -206,4 +174,4 @@ export default comRef(function TextStatisticsUI({ sdk }: { sdk: SDK }) {
 
 扩展节点既可以独立使用，也可以通过连线与一个或多个节点协作，根据 Skill 定义和用户需求读取、生成、分析或修改自身及关联节点的内容。通过 SDK 发起 Agent 任务时，宿主提供触发节点、直接连入它的上游节点，以及由它直接连出的下游节点。触发任务与连线方向无关，操作对象由任务说明和 Skill 定义决定。
 
-例如，从文本统计节点连线到文档节点，点击「统计文本」。Agent 从节点引用确定文档目录，以目录路径调用统计脚本，再将报告写入触发节点目录。UI 订阅报告文件的变化并展示结果。仅在实际执行实例任务时操作 `src/` 以外的画布节点目录。
+例如，从文本统计节点连线到文档节点，点击「统计文本」。Agent 从节点引用确定文档目录，读取其中的 Markdown 文件，逐个传入文件的项目相对路径和原文调用统计脚本，汇总结果后将报告写入触发节点目录。UI 订阅报告文件的变化并展示结果。仅在实际执行实例任务时操作 `src/` 以外的画布节点目录。
